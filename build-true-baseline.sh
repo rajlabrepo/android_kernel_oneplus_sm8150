@@ -9,6 +9,27 @@ LOG="$WORK/out/true-baseline-build.log"
 exec > >(tee -a "$LOG") 2>&1
 say() { echo "[true-baseline] $*"; }
 die() { echo "[true-baseline] ERROR: $*" >&2; exit 1; }
+# Donor fetch with retry: run 52379294329 hung ~62 min in a bare
+# git clone (early EOF), compile never started. Low-speed abort +
+# timeout + 3 tries, partial dir cleaned each try, HEAD pin assert.
+fetch_pinned() { # url pin dest label
+  local url="$1" pin="$2" dest="$3" label="$4" try
+  export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+  for try in 1 2 3; do
+    rm -rf "$dest"
+    say "fetch $label try $try"
+    if git init -q "$dest" \
+       && git -C "$dest" remote add origin "$url" \
+       && timeout 900 git -C "$dest" fetch -q --depth=1 origin "$pin" \
+       && timeout 900 git -C "$dest" checkout -q "$pin" \
+       && [ "$(git -C "$dest" rev-parse HEAD)" = "$pin" ]; then
+      say "fetch $label OK $pin"
+      return 0
+    fi
+    say "fetch $label try $try failed"
+  done
+  die "$label clone failed after 3 tries"
+}
 PIN="180d787684d5965be5145bcfbf666ed427b4ea18"
 KSRC="$WORK/kernel-source"
 TOKEN="${GH_TOKEN:-}"
@@ -462,9 +483,7 @@ PYEOF
 
 # KernelSU-Next legacy layer (both final approval 2026-12-25): donor fetch
 say "Kevent layer: fetching Xtended donor"
-git clone -q --filter=blob:none https://github.com/Xtended-Devices/kernel_oneplus_sm8150 "$WORK/donor-xtended" || die "xtended clone failed"
-git -C "$WORK/donor-xtended" fetch -q --depth=1 origin f9f6ac303a0ab0bafba9b57372b7b1df8b386f04 || die "xtended pin fetch failed"
-git -C "$WORK/donor-xtended" checkout -q f9f6ac303a0ab0bafba9b57372b7b1df8b386f04 || die "xtended checkout failed"
+fetch_pinned https://github.com/Xtended-Devices/kernel_oneplus_sm8150 f9f6ac303a0ab0bafba9b57372b7b1df8b386f04 "$WORK/donor-xtended" xtended
 say "xtended HEAD: $(git -C "$WORK/donor-xtended" rev-parse HEAD)"
 # Vendor feature layer: donor soc/oplus tree first, later layers re-apply
 # their fixes on top (kevent/boot/project/pmicwd asserts stay after this).
@@ -717,9 +736,7 @@ say "Vendor feature configs appended"
 # modules repo at pin, acm/hung_task_enhance/qcom_minidump real code,
 # 7 weak definitions retired above. H.33 sync vs kernel H.40 skew noted.
 say "Vendor layer-1: fetching OnePlusOSS modules repo"
-git clone -q --filter=blob:none https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8150 "$WORK/donor-vendor" || die "vendor clone failed"
-git -C "$WORK/donor-vendor" fetch -q --depth=1 origin 993439581252cf872cd3c184ed3eb9e0f286f4c3 || die "vendor pin fetch failed"
-git -C "$WORK/donor-vendor" checkout -q 993439581252cf872cd3c184ed3eb9e0f286f4c3 || die "vendor checkout failed"
+fetch_pinned https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8150 993439581252cf872cd3c184ed3eb9e0f286f4c3 "$WORK/donor-vendor" vendor
 test "$(git -C "$WORK/donor-vendor" rev-parse HEAD)" = "993439581252cf872cd3c184ed3eb9e0f286f4c3" || die "vendor pin drift"
 VSRC="$WORK/donor-vendor/vendor/oplus/kernel/system"
 for spec in \
