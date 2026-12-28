@@ -1066,7 +1066,14 @@ cp "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config"
 # stock utsrelease is 4.14.180-perf+ while ikconfig LOCALVERSION=-perf
 # (the + came from scmversion in stock build); set -perf+ explicitly.
 sed -i 's/^CONFIG_LOCALVERSION="-perf"$/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
+# OPPO->OPLUS rename: stock CONFIG_OPPO_COMMON_SOFT=y, tree guard is
+# CONFIG_OPLUS_COMMON_SOFT (oplus_project.h stubs). Without it stub
+# definitions collide with oplus_project.o: 98 multiple definition
+# link errors, run 52373041938. Both-Jarvis agreed fix 2026-12-29.
+sed -i 's/^# CONFIG_OPLUS_COMMON_SOFT is not set$/CONFIG_OPLUS_COMMON_SOFT=y/' "$WORK/out-obj/.config"
+grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || echo 'CONFIG_OPLUS_COMMON_SOFT=y' >> "$WORK/out-obj/.config"
 make O="$WORK/out-obj" olddefconfig || die "olddefconfig failed"
+grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || die "OPLUS_COMMON_SOFT dropped by olddefconfig"
 python3 - "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config" "$WORK/out/config-diff.txt" <<'PYEOF'
 import re,sys
 def parse(p):
