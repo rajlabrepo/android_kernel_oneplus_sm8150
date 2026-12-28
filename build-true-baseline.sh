@@ -12,12 +12,12 @@ die() { echo "[true-baseline] ERROR: $*" >&2; exit 1; }
 PIN="180d787684d5965be5145bcfbf666ed427b4ea18"
 KSRC="$WORK/kernel-source"
 TOKEN="${GH_TOKEN:-}"
-CLANG_DIR="$WORK/clang-r365631c"
+CLANG_DIR="$WORK/clang-r377782c"
 GCC_DIR="$WORK/aarch64-linux-android-4.9"
 if [ ! -x "$CLANG_DIR/bin/clang" ]; then
   say "fetching clang r365631c"
   mkdir -p "$CLANG_DIR"
-  curl -fL --retry 3 -o "$WORK/clang.tar.gz" "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/6e2d1942d9c5b3af3ac1a9aa1ff3d3ff54b76799/clang-r365631c.tar.gz" || die "clang download failed"
+  curl -fL --retry 3 -o "$WORK/clang.tar.gz" "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/6e2d1942d9c5b3af3ac1a9aa1ff3d3ff54b76799/clang-r377782c.tar.gz" || die "clang download failed"
   tar -xzf "$WORK/clang.tar.gz" -C "$CLANG_DIR" || die "clang extract failed"
 fi
 if [ ! -x "$GCC_DIR/bin/aarch64-linux-android-ld" ]; then
@@ -27,10 +27,10 @@ if [ ! -x "$GCC_DIR/bin/aarch64-linux-android-ld" ]; then
   tar -xzf "$WORK/gcc49.tar.gz" -C "$GCC_DIR" || die "gcc extract failed"
 fi
 "$CLANG_DIR/bin/clang" --version | head -2
-"$CLANG_DIR/bin/clang" --version | grep -q "10\.0\.7" || die "clang 10.0.7 gate failed"
+"$CLANG_DIR/bin/clang" --version | grep -q "clang version 10\." || die "clang 10 gate failed"
 "$GCC_DIR/bin/aarch64-linux-android-ld" --version | head -1
 "$GCC_DIR/bin/aarch64-linux-android-ld" --version | head -1 | grep -q "2\.27" || die "binutils 2.27 gate failed"
-say "toolchain verified: clang 10.0.7 r365631c, binutils 2.27"
+say "toolchain verified: clang 10.x r377782c (stock SDLLVM 10.0.7 not public), binutils 2.27"
 export ARCH=arm64 SUBARCH=arm64
 if [ ! -f "$KSRC/Makefile" ]; then
   BUNDLE_OK=0
