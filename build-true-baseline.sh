@@ -1089,8 +1089,23 @@ sed -i 's/^CONFIG_LOCALVERSION="-perf"$/CONFIG_LOCALVERSION="-perf+"/' "$WORK/ou
 # link errors, run 52373041938. Both-Jarvis agreed fix 2026-12-29.
 sed -i 's/^# CONFIG_OPLUS_COMMON_SOFT is not set$/CONFIG_OPLUS_COMMON_SOFT=y/' "$WORK/out-obj/.config"
 grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || echo 'CONFIG_OPLUS_COMMON_SOFT=y' >> "$WORK/out-obj/.config"
+# Same OPPO->OPLUS rename, run 52393406714 link fail: stock
+# CONFIG_OPPO_HANS=y / CONFIG_OPPO_DEVICE_IFNO=y, final both =n,
+# undefined hans_report + register_device_proc at vmlinux link.
+# Audit of all 53 config diffs (both-Jarvis): remaining stock=y
+# renames are OPLUS_MOTOR + MOTOR_DETECT_QOS + MOTOR_CLASS_INTERFACE
+# (stock OPPO_MOTOR=y, both MOTOR_*=y; tree drivers/misc/oplus_motor).
+# OPPO_MEM_MONITOR has no tree symbol. HEALTHINFO/JANK off is the
+# documented layer decision, kept. ARCH_FILE/FG_IO_OPT/NFC already =y.
+for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE; do
+  sed -i "s/^# $cfg is not set$/$cfg=y/" "$WORK/out-obj/.config"
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || echo "$cfg=y" >> "$WORK/out-obj/.config"
+done
 make O="$WORK/out-obj" olddefconfig || die "olddefconfig failed"
 grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || die "OPLUS_COMMON_SOFT dropped by olddefconfig"
+grep -q '^CONFIG_OPLUS_HANS=y' "$WORK/out-obj/.config" || die "OPLUS_HANS dropped by olddefconfig"
+grep -q '^CONFIG_OPLUS_DEVICE_IFNO=y' "$WORK/out-obj/.config" || die "OPLUS_DEVICE_IFNO dropped by olddefconfig"
+grep -q '^CONFIG_OPLUS_MOTOR=y' "$WORK/out-obj/.config" || die "OPLUS_MOTOR dropped by olddefconfig"
 python3 - "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config" "$WORK/out/config-diff.txt" <<'PYEOF'
 import re,sys
 def parse(p):
