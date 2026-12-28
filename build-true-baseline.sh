@@ -390,7 +390,7 @@ print('[baseline] compat defines:',len(names))
 PYEOF
 export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
 export ARCH=arm64
-export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
+export PATH="$CLANG_DIR/bin:$GCC_DIR/bin:$PATH"
 python3 - <<'PYEOF'
 import pathlib
 t=pathlib.Path('include/linux/sched.h').read_text()
