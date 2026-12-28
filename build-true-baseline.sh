@@ -84,6 +84,16 @@ say "source ready, stock defconfig present"
 
 # ---- pure stock build ----
 cd "$KSRC"
+# ext4: source wires fs/oext4/Kconfig, real fs/ext4/Kconfig commented out,
+# Same 3-line fix as build-stock-baseline.sh (was inside KSU section,
+# missed when true-baseline script was split out; run 52368054366
+# failed CONFIG_EXT4_FS stock=y final=absent). No KSU/NetHunter here.
+sed -i 's|^source "fs/oext4/Kconfig"|#source "fs/oext4/Kconfig"|' fs/Kconfig
+sed -i 's|^#source "fs/ext4/Kconfig"|source "fs/ext4/Kconfig"|' fs/Kconfig
+sed -i 's|+= oext4/|+= ext4/|' fs/Makefile
+grep -n "ext4/Kconfig" fs/Kconfig; grep -n "ext4/" fs/Makefile | head -3
+grep -q '^source "fs/ext4/Kconfig"' fs/Kconfig || die "ext4 Kconfig wiring failed"
+! grep -q '^source "fs/oext4/Kconfig"' fs/Kconfig || die "oext4 Kconfig still wired"
 # Vendor-missing Kconfig batch (both-Muse agreement 2026-12-24):
 # stock source has broken symlinks to absent vendor/oplus tree.
 # Create empty Kconfig stubs for every missing sourced file so
