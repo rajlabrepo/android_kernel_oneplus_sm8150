@@ -398,7 +398,13 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\n#define OPLUS_FEATURE_MEMLEAK_DETECT 1\n\n\n#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
-export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
+# Compiler-flag fix (run 52371194725, both-Muse sahmati 2026-12-29):
+# clang 10 does not know GCC warning unused-but-set-variable;
+# -Wno-error=<unknown> is positive form -> unknown-warning error,
+# and it also failed prepare-compiler-check cc-option test, making
+# CONFIG_CC_STACKPROTECTOR_STRONG look unsupported. One root cause.
+# -Wno-<unknown> negative form is silently ignored by clang.
+export KCFLAGS="-Wno-unknown-warning-option -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-unused-but-set-variable -Wno-int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
 export ARCH=arm64
 export PATH="$CLANG_DIR/bin:$GCC_DIR/bin:$PATH"
 python3 - <<'PYEOF'
