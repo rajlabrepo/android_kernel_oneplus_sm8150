@@ -596,6 +596,53 @@ fi
 grep -q "^int filename_lookup(" "$KSRC/fs/namei.c" \
   || die "filename_lookup is not global in fs/namei.c after SuSFS port - de-staticise hunk missing"
 echo "filename_lookup global definition verified in fs/namei.c"
+# SuSFS hunk-filter dropped three definitions whose hunks carry no
+# susfs/ksu keyword (run 52457664676 link: 6 undefined symbols).
+# Restore each exactly, filename_lookup style: check, add, assert.
+python3 - "$KSRC" <<'PYEOF2'
+import sys
+root = sys.argv[1]
+# 1. mm/memory.c: SUS_MAP hunk replaced the tracepoint-creation lines;
+#    callers trace_spf_* remain, definitions gone.
+p = root + '/mm/memory.c'; s = open(p).read()
+if '#define CREATE_TRACE_POINTS' not in s:
+    assert '#include "internal.h"' in s
+    s = s.replace('#include "internal.h"',
+        '#include "internal.h"\n\n#define CREATE_TRACE_POINTS\n#include <trace/events/pagefault.h>', 1)
+    open(p, 'w').write(s); print('mm/memory.c tracepoint lines restored')
+assert '#define CREATE_TRACE_POINTS' in open(p).read()
+assert '#include <trace/events/pagefault.h>' in open(p).read()
+# 2. fs/exec.c: donor renamed definition to __do_execve_file; the
+#    do_execveat_common wrapper hunk was dropped, callers remain.
+p = root + '/fs/exec.c'; s = open(p).read()
+if 'static int do_execveat_common(' not in s:
+    assert 'int do_execve_file(struct file *file' in s
+    wrapper = ('static int do_execveat_common(int fd, struct filename *filename,\n'
+               '\t\t\t      struct user_arg_ptr argv,\n'
+               '\t\t\t      struct user_arg_ptr envp,\n'
+               '\t\t\t      int flags)\n'
+               '{\n\treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);\n}\n\n')
+    s = s.replace('int do_execve_file(struct file *file', wrapper + 'int do_execve_file(struct file *file', 1)
+    open(p, 'w').write(s); print('fs/exec.c do_execveat_common wrapper restored')
+assert 'static int do_execveat_common(' in open(p).read()
+# 3. fs/notify/inotify/inotify.h: fdinfo.c caller ported, donor
+#    definition file was not in the port list.
+p = root + '/fs/notify/inotify/inotify.h'; s = open(p).read()
+if 'inotify_mark_user_mask' not in s:
+    assert 'extern void inotify_ignored_and_remove_idr' in s
+    block = ('/*\n'
+             ' * INOTIFY_USER_FLAGS represents all of the mask bits that we expose to\n'
+             ' * userspace.  There is at least one bit (FS_EVENT_ON_CHILD) which is\n'
+             ' * used only internally to the kernel.\n'
+             ' */\n'
+             '#define INOTIFY_USER_MASK (IN_ALL_EVENTS | IN_ONESHOT | IN_EXCL_UNLINK)\n\n'
+             'static inline __u32 inotify_mark_user_mask(struct fsnotify_mark *fsn_mark)\n'
+             '{\n\treturn fsn_mark->mask & INOTIFY_USER_MASK;\n}\n\n')
+    s = s.replace('extern void inotify_ignored_and_remove_idr', block + 'extern void inotify_ignored_and_remove_idr', 1)
+    open(p, 'w').write(s); print('inotify.h inotify_mark_user_mask restored')
+assert 'inotify_mark_user_mask' in open(p).read()
+print('all three dropped definitions verified')
+PYEOF2
 # Donor KSU patch reverts vfs_open call to 2-arg form; OOS internal.h
 # declares 3-arg vfs_open(path, file, cred). Restore cred argument.
 sed -i 's/error = vfs_open(&path, file);/error = vfs_open(\&path, file, current_cred());/' "$KSRC/fs/namei.c"
