@@ -2092,7 +2092,7 @@ mkdir -p "$NH_SRC/drivers/staging/qca-wifi-host-cmn/cfg/dispatcher/inc" "$NH_SRC
 python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B2PYEOF' || die "qcacld Kbuild nested include fix failed"
 import pathlib,sys,re
 f=pathlib.Path(sys.argv[1]); t=f.read_text()
-bad='-I$(WLAN_COMMON_INC)/$(UMAC_TARGET_GPIO_INC)'
+bad='-I $(srctree)/$(WLAN_COMMON_INC)/$(UMAC_TARGET_GPIO_INC)'
 assert t.count(bad)==1, t.count(bad)
 f.write_text(t.replace(bad,'$(UMAC_TARGET_GPIO_INC)'))
 print('[batch1] qcacld nested include fixed')
