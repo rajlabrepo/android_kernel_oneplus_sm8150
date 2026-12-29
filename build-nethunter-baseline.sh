@@ -29,7 +29,10 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   for f in nethunter-full.config assets/f22-stock.config ext-drivers.tar.xz firmware-bundle.tar.xz vendor-drivers.tar.xz; do
     [ -s "$REPO_DIR/$f" ] || die "preflight: repo file missing/khaali $f"
   done
-  say "preflight PASS (syntax, fragment, banner, patches, repo files)"
+  grep -q "L-AUDIO stock built-in" "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: L-AUDIO marker missing"
+  grep -q "VENDOR_OVERLAY=" "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: vendor overlay marker missing"
+  grep -q "vendor-modules.log" "$REPO_DIR/pack-skeleton/post-fs-data.sh" || die "preflight: vendor post-fs-data missing"
+  say "preflight PASS (syntax, fragment, banner, patches, repo files, stock-first markers)"
   exit 0
 fi
 # Donor fetch with retry: run 52379294329 hung ~62 min in a bare
@@ -151,6 +154,7 @@ KSUN_BRANCH="17.0"
 DIST="$WORK/out"; RAW="$WORK/out/raw-modules"; MODSTAGE="$WORK/modstage"
 EXT="$WORK/ext-src"; VENDOR="$WORK/vendor-bundle"
 mkdir -p "$RAW" "$MODSTAGE" "$EXT"
+rm -f "$RAW"/*.ko "$MODSTAGE"/*.ko # stale signed modules must never leak into a new kernel pair
 stage() { say "=== $* ==="; }
 note() { say "[note] $*"; }
 run_live() { local label="$1"; shift; say "$label"; "$@"; }
@@ -1739,6 +1743,87 @@ echo "CONFIG_OPLUS_RF_CABLE_MONITOR=y" >> arch/arm64/configs/vendor/sm8150-perf_
 echo "CONFIG_OPLUS_FEATURE_THEIA=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "Batch1 SIM/RF + Theia real vendor code done"
 
+# ------------------------------------------------- L-AUDIO stock built-in
+# Sir order 30 Dec: boot-safe variant4 base + stock features. Audio 25
+# stock vendor modules rebuilt built-in (=y) from official donor pin
+# 9934395: early-init timing, signature and CRC traps all disappear.
+# Copy only; donor-vendor tree stays clean for download cache.
+stage "L-AUDIO stock built-in (25 audio modules =y)"
+AUDIO_SRC="$WORK/donor-vendor/vendor/qcom/opensource/audio-kernel"
+EXTEND_SRC="$WORK/donor-vendor/vendor/oplus/kernel_4.14/audio/driver"
+[ -d "$AUDIO_SRC" ] || die "audio-kernel source missing in donor pin"
+[ -d "$EXTEND_SRC" ] || die "audio_extend source missing in donor pin"
+rm -rf "$KSRC/techpack/audio"
+mkdir -p "$KSRC/techpack/audio"
+cp -a "$AUDIO_SRC/." "$KSRC/techpack/audio/" || die "audio-kernel copy failed"
+rm -rf "$KSRC/techpack/audio/4.0" # atoll only, not sm8150 stock
+mkdir -p "$KSRC/techpack/audio/oplus_extend"
+cp -a "$EXTEND_SRC/." "$KSRC/techpack/audio/oplus_extend/" || die "audio_extend copy failed"
+# Broken donor-layout symlinks -> real in-tree headers (copy, not link)
+for pair in "drivers/pinctrl/pinctrl-utils.h techpack/audio/soc/pinctrl-utils.h" \
+            "drivers/pinctrl/core.h techpack/audio/soc/core.h" \
+            "drivers/base/regmap/internal.h techpack/audio/include/soc/internal.h"; do
+  set -- $pair
+  [ -f "$KSRC/$1" ] || die "audio header source missing: $1"
+  rm -f "$KSRC/$2"; cp "$KSRC/$1" "$KSRC/$2" || die "audio header copy failed: $2"
+done
+python3 - "$KSRC" <<'AUDPYEOF' || die "L-AUDIO config/Kbuild fix failed"
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); audio = root/'techpack/audio'
+# auto.conf: every =m -> =y, WCD_CPE removed (not in stock set)
+conf = audio/'config/sm8150auto.conf'; t = conf.read_text()
+t = re.sub(r'(?m)^CONFIG_SND_SOC_WCD_CPE=.*\n', '', t)
+t = re.sub(r'(?m)=m$', '=y', t)
+conf.write_text(t)
+assert '=m' not in conf.read_text() and 'WCD_CPE' not in conf.read_text()
+assert conf.read_text().count('=y') == 43, conf.read_text().count('=y')
+# autoconf.h: Oplus extensions on (stock parity), TFA9894 define, no CPE
+ah = audio/'config/sm8150autoconf.h'; t = ah.read_text()
+t = re.sub(r'(?m)^#define CONFIG_SND_SOC_WCD_CPE.*\n', '', t)
+if '#define OPLUS_ARCH_EXTENDS' not in t:
+    t = '#define OPLUS_ARCH_EXTENDS 1\n' + t
+if '#define CONFIG_SND_SOC_TFA9894' not in t:
+    t += '\n#define CONFIG_SND_SOC_TFA9894 1\n'
+ah.write_text(t)
+assert 'CONFIG_SND_SOC_WCD_CPE' not in ah.read_text()
+assert 'CONFIG_SOUND_CONTROL' not in ah.read_text()
+# Speaker-amp traversal trap: max989xx/ + tfa9894/ missing in KERNEL_BUILD
+kb = audio/'asoc/codecs/Kbuild'; t = kb.read_text()
+for d in ('max989xx/', 'tfa9894/'):
+    if f'obj-y += {d}' not in t:
+        assert 'obj-y += wcd937x/' in t
+        t = t.replace('obj-y += wcd937x/', 'obj-y += wcd937x/\nobj-y += '+d, 1)
+kb.write_text(t)
+assert kb.read_text().count('obj-y += max989xx/') == 1
+assert kb.read_text().count('obj-y += tfa9894/') == 1
+# AUDIO_ROOT/AUDIO_BLD_DIR donor layout -> this tree, every Kbuild
+for f in audio.rglob('Kbuild'):
+    t = f.read_text(errors='ignore')
+    t2 = re.sub(r'(?m)^[ \t]*AUDIO_BLD_DIR :=.*$', '\tAUDIO_BLD_DIR := $(srctree)', t)
+    t2 = re.sub(r'(?m)^[ \t]*AUDIO_ROOT :=.*$', '\tAUDIO_ROOT := $(srctree)/techpack/audio', t2)
+    if t2 != t: f.write_text(t2)
+bad = [str(f) for f in audio.rglob('Kbuild') if 'kernel/msm-' in f.read_text(errors='ignore')]
+assert not bad, bad
+# audio_extend built-in, no -Werror on vendor code
+ek = audio/'oplus_extend/Kbuild'; t = ek.read_text()
+t = t.replace('obj-m += audio_extend_dlkm.o', 'obj-y += audio_extend_dlkm.o')
+t = t.replace('-Werror', '')
+ek.write_text(t)
+assert 'obj-y += audio_extend_dlkm.o' in ek.read_text()
+# Makefile: extend traversal + force autoconf/include for every subdir
+mk = audio/'Makefile'; t = mk.read_text()
+add = ('\nobj-y += oplus_extend/\n'
+       'subdir-ccflags-y += -include $(srctree)/techpack/audio/config/sm8150autoconf.h '
+       '-I$(srctree)/techpack/audio/include -I$(srctree)/techpack/audio/include/uapi\n')
+if 'oplus_extend/' not in t:
+    mk.write_text(t.rstrip() + '\n' + add)
+print('[l-audio] config/Kbuild fixes OK: 43 =y, CPE out, amps traversed')
+AUDPYEOF
+[ -z "$(find "$KSRC/techpack/audio" -xtype l -print -quit)" ] || die "L-AUDIO broken symlink remains"
+[ -z "$(git -C "$WORK/donor-vendor" status --porcelain)" ] || die "L-AUDIO donor tree dirty (cache poison)"
+grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/null || die "techpack audio wiring missing"
+say "L-AUDIO stock built-in staged (donor clean, cache safe)"
+
 # ------------------------------------------------------------ kernel patches
 # Note: 05-pelt-halflife-16-experiment.patch is not in the list below on
 # purpose: it only edits the defconfig, and its whole effect
@@ -1902,14 +1987,10 @@ for p in \
     apply_patch "$SCRIPT_DIR/patches/$p" "drivers/gpu/drm/msm/sde/sde_hw_kcal_ctrl.c" "sde_hw_kcal_get"
   elif [ "$p" = "13-sweep2wake-wake-gestures.patch" ]; then
     apply_sweep2wake
-  elif [ "$p" = "12-sound-control-wcd934x.patch" ] \
-       && [ ! -f "$KSRC/techpack/audio/asoc/codecs/wcd934x/wcd934x.c" ]; then
-    # OxygenOS H.40 tree has no techpack/audio source (stub only);
-    # wcd934x ships as stock vendor module audio_wcd934x.ko. Sound
-    # Control cannot be built into this tree - loud skip, gap noted.
-    echo "  SKIPPED (no techpack/audio source in OOS tree, stock audio_wcd934x.ko stays): $p"
-  elif [ "$p" = "14-sound-control-enable-fix.patch" ]; then
-    apply_sound_control_enable
+  elif [ "$p" = "12-sound-control-wcd934x.patch" ] || [ "$p" = "14-sound-control-enable-fix.patch" ]; then
+    # Stock phase: Sound Control is non-stock, explicit loud skip even
+    # though L-AUDIO techpack now exists. Phase 2 reverts this gate.
+    echo "  SKIPPED (stock phase, Sound Control non-stock): $p"
   else
     apply_patch "$SCRIPT_DIR/patches/$p"
   fi
@@ -2056,6 +2137,11 @@ done
 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$WORK/out-obj" "$WORK/out-obj/.config" "$REPO_DIR/nethunter-full.config" >/dev/null || die "nethunter fragment merge failed"
 sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
 echo "CONFIG_WIREGUARD=y" >> "$WORK/out-obj/.config" # BISECT4 restored
+# Stock parity: 16 stock =y demoted to =m by fragment; 6 direct symbols,
+# remaining 10 follow by dependency. Asserted after olddefconfig below.
+for cfg in CONFIG_RC_CORE CONFIG_RC_MAP CONFIG_USB_EHCI_HCD CONFIG_USB_EHCI_PCI CONFIG_VIDEO_IR_I2C CONFIG_HID_QVR; do
+  echo "$cfg=y" >> "$WORK/out-obj/.config"
+done
 echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_JANK_INFO is not set" >> "$WORK/out-obj/.config"
@@ -2090,6 +2176,15 @@ for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CON
 done
 grep -q '^CONFIG_PELT_UTIL_HALFLIFE_32=y' "$WORK/out-obj/.config" || die "bisect: PELT halflife 32 missing"
 say "bisect early-risk built-ins OFF verified"
+for cfg in CONFIG_RC_CORE CONFIG_RC_MAP CONFIG_IR_NEC_DECODER CONFIG_IR_RC5_DECODER CONFIG_IR_RC6_DECODER CONFIG_IR_JVC_DECODER CONFIG_IR_SONY_DECODER CONFIG_IR_SANYO_DECODER CONFIG_IR_SHARP_DECODER CONFIG_IR_MCE_KBD_DECODER CONFIG_IR_XMP_DECODER CONFIG_VIDEO_IR_I2C CONFIG_HID_QVR CONFIG_USB_EHCI_HCD CONFIG_USB_EHCI_PCI CONFIG_USB_EHCI_HCD_PLATFORM; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "stock demotion still not =y: $cfg"
+done
+say "stock 16 demotions back =y verified"
+# Boot-safe gate: KSU residue absent, chal rahe feature present
+[ ! -d "$KSRC/drivers/kernelsu" ] || die "KSU residue present in tree"
+[ ! -f "$KSRC/fs/susfs.c" ] || die "SuSFS residue present in tree"
+grep -q "SCHED_FEAT(NEXT_BUDDY, true)" "$KSRC/kernel/sched/features.h" || die "NEXT_BUDDY tweak missing"
+say "boot-safe gate: KSU residue zero, WireGuard/tweak/NEXT_BUDDY present"
 python3 - "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config" "$WORK/out/config-diff.txt" <<'PYEOF'
 import re,sys
 def parse(p):
@@ -2222,6 +2317,11 @@ cp "$WORK/out-obj/arch/arm64/boot/Image" "$WORK/out/Image"
 [ -s "$WORK/out-obj/Module.symvers" ] && cp "$WORK/out-obj/Module.symvers" "$WORK/out/Module.symvers" || true
 say "Image $(stat -c%s "$WORK/out/Image") bytes md5 $(md5sum "$WORK/out/Image"|cut -d' ' -f1) sha256 $(sha256sum "$WORK/out/Image"|cut -d' ' -f1)"
 say "utsrelease $(cat "$WORK/out/utsrelease.txt") modules $(cat "$WORK/out/module-count.txt")"
+for o in techpack/audio/soc/built-in.o techpack/audio/dsp/built-in.o techpack/audio/ipc/built-in.o techpack/audio/asoc/built-in.o techpack/audio/asoc/codecs/max989xx/built-in.o techpack/audio/asoc/codecs/tfa9894/built-in.o techpack/audio/oplus_extend/built-in.o; do
+  [ -s "$WORK/out-obj/$o" ] || die "L-AUDIO built-in object missing: $o"
+done
+[ -z "$(find "$WORK/out-obj/techpack/audio" -name '*_dlkm.ko' -print -quit)" ] || die "L-AUDIO =m leak: dlkm module built"
+say "L-AUDIO built-in proof: 7 built-in.o present, no dlkm .ko leak"
 
 # ---- Batch1 Route-B signed wlan.ko + module signature/CRC milan ----
 grep -q '^CONFIG_MODULE_SIG_FORCE=y' "$WORK/out-obj/.config" || die "MODULE_SIG_FORCE missing"
@@ -2282,6 +2382,8 @@ say "Batch1 signed Route-B wlan.ko done: $(stat -c%s "$WORK/out/qca_cld3_wlan.ko
 strings "$WORK/out/Image" | grep -m1 "Linux version" || true
 
 MAKEARGS=(ARCH=arm64 "CC=$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- "CROSS_COMPILE=$GCC_DIR/bin/aarch64-linux-android-")
+DUPKO=$(find "$WORK/out-obj" -name '*.ko' -printf '%f\n' | sort | uniq -d)
+[ -z "$DUPKO" ] || die "duplicate module basenames would overwrite: $DUPKO"
 find "$WORK/out-obj" -name '*.ko' -exec cp {} "$RAW/" \;
 cp "$WORK/out/qca_cld3_wlan.ko" "$RAW/qca_cld3_wlan.ko"
 cp "$WORK/out/Image" "$RAW/Image"
@@ -2532,9 +2634,10 @@ while read -r name; do
     echo -e "$_n\tauto\t$name" >> "$PACK/modules.tsv.new"
   fi
 done < "$SCRIPT_DIR/backend-list.txt"
+VENDOR_OVERLAY="wil6210.ko msm_11ad_proxy.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko tspp.ko rdbg.ko qca_cld3_wlan.ko"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
-  [ "$name" = "qca_cld3_wlan.ko" ] && continue # Option B vendor overlay below, not a manual-load module
+  case " $VENDOR_OVERLAY " in *" $name "*) continue ;; esac # vendor overlay below, not manual-load
   [ -f "$PACK/backend/$name" ] && continue
   cp "$ko" "$PACK/modules/manual/$name"
   _n="${name%.ko}"; _n="${_n//-/_}"
@@ -2545,9 +2648,15 @@ done
 # /vendor/lib/modules/qca_cld3_wlan.ko before vendor init insmods it;
 # the overlay path is the fallback if a metamodule mounts system/vendor.
 mkdir -p "$PACK/system/vendor/lib/modules"
-cp "$MODSTAGE/qca_cld3_wlan.ko" "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko" \
-  || die "patched wlan missing for module zip Option B overlay"
-chmod 644 "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko"
+VENDOR_COUNT=0
+for name in $VENDOR_OVERLAY; do
+  [ -s "$MODSTAGE/$name" ] || die "vendor overlay module missing: $name"
+  cp "$MODSTAGE/$name" "$PACK/system/vendor/lib/modules/$name" || die "vendor overlay copy failed: $name"
+  chmod 644 "$PACK/system/vendor/lib/modules/$name"
+  VENDOR_COUNT=$((VENDOR_COUNT+1))
+done
+[ "$VENDOR_COUNT" = 7 ] || die "vendor overlay count $VENDOR_COUNT != 7"
+say "vendor overlay: 7/7 rebuilt modules staged (audio built-in, not overlay)"
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(wc -l < "$PACK/modules.tsv")
@@ -2599,8 +2708,17 @@ if grep -q 'K E R N E L   M O D U L E S' "$AK3/anykernel.sh"; then die "banners 
 grep -q 'BH-FW-REFRESH' "$PACK/service.sh" || die "firmware mirror refresh missing in service.sh"
 grep -q 'retry passes' "$PACK/unload-manual.sh" || die "unload retry-order fix missing"
 grep -q '/bus/usb' "$PACK/usb-bind.sh" || die "usb-bind guard fix missing"
-[ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "QCACLD duplicate as manual module - Option B overlay only"
-[ -f "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko" ] || die "patched QCACLD missing at module Option B overlay path"
+for name in $VENDOR_OVERLAY; do
+  [ ! -e "$PACK/modules/manual/$name" ] || die "vendor duplicate as manual module: $name"
+  [ ! -e "$PACK/backend/$name" ] || die "vendor duplicate as backend module: $name"
+  [ -f "$PACK/system/vendor/lib/modules/$name" ] || die "vendor overlay missing in zip: $name"
+  python3 - "$PACK/system/vendor/lib/modules/$name" <<'VPYEOF' || die "vendor signature trailer missing: $name"
+import sys
+assert open(sys.argv[1],'rb').read().endswith(b'~Module signature appended~\n')
+VPYEOF
+done
+grep -q 'vendor-modules.log' "$PACK/post-fs-data.sh" || die "vendor post-fs-data load missing"
+grep -q 'vendor-modules-proof' "$PACK/service.sh" || die "vendor service proof missing"
 [ -f "$PACK/post-fs-data.sh" ] || die "post-fs-data.sh missing from module zip - Option B bind would never run"
 grep -q 'mount -o bind' "$PACK/post-fs-data.sh" || die "post-fs-data bind-mount missing"
 grep -q 'vendor_file' "$PACK/post-fs-data.sh" || die "post-fs-data SELinux vendor_file chcon missing"

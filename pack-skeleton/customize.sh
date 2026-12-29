@@ -63,6 +63,11 @@ if [ -n "$MODPATH" ] && [ -d "$MODPATH/modules" ]; then
     NBACK=$((NBACK+1))
   done
   ui_print " "
+  ui_print "== Vendor modules (overlay): $(find "$MODPATH/system/vendor/lib/modules" -type f 2>/dev/null | wc -l) files =="
+  for f in $(find "$MODPATH/system/vendor/lib/modules" -type f 2>/dev/null | sort); do
+    ui_print "- Installing: ${f#$MODPATH/}"
+  done
+  ui_print " "
   ui_print "== Root scripts / setup files =="
   for name in customize.sh module.prop service.sh post-fs-data.sh action.sh nh-auto.sh nh-launcher.sh load-manual.sh unload-manual.sh usb-bind.sh README.txt links.tsv modules.tsv deps.tsv launcher-table.tsv; do
     if [ -f "$MODPATH/$name" ]; then

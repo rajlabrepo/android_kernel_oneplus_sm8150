@@ -5,7 +5,7 @@ Only for the BilluHunter NetHunter kernel on stock OxygenOS 12.1 F.22
 Flash the kernel zip first, then install this module zip.
 A total of 803 modules, all in ONE place: inside this module's own
 folder - the full union set from Build 1 to now, fitted to the stock
-OxygenOS kernel. Nothing loads at boot.
+OxygenOS kernel. Vendor modules and firmware binds load at boot (below); gadget modules do not.
 
 MANUAL (717) - modules/manual/
   All the gadget/adapter drivers: USB serial, DVB/media, capture, radio,
@@ -28,11 +28,15 @@ FIRMWARE (417) - system/etc/firmware/
   file is checked: if the stock firmware is already on the phone, the
   module's copy is SKIPPED - stock firmware is NEVER overwritten.
 
-INTERNAL WIFI (wlan) - system/vendor/lib/modules/qca_cld3_wlan.ko
-  The patched internal WiFi driver (monitor mode + frame injection)
-  IS in this zip, exactly one copy. OxygenOS has no vendor_dlkm, so
-  at boot it is bind-mounted over the stock vendor copy; the stock
-  file itself is never modified.
+VENDOR MODULES (7) - system/vendor/lib/modules/
+  Rebuilt stock vendor modules signed for this kernel: tspp, rdbg,
+  mpq-adapter, mpq-dmx-hw-plugin, wil6210, msm_11ad_proxy and the
+  patched internal WiFi driver qca_cld3_wlan (monitor mode + frame
+  injection), exactly one copy each. OxygenOS has no vendor_dlkm, so
+  at boot they are bind-mounted over the stock vendor copies (stock
+  files never modified) and loaded. Audio drivers are built into
+  the kernel itself. Kernel zip and module zip are one signed pair
+  from the same build - never mix builds, and roll both back together.
 
 TOGGLES (all OFF / stock by default) - bh-toggles.sh
   Charge limit, GPU cap and sound gain, manual only:

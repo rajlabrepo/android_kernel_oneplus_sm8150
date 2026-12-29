@@ -69,6 +69,23 @@ else
 fi
 [ -d /sys/class/net/wlan0 ] && qlog "wlan0 present" || qlog "FAIL: wlan0 missing"
 
+# --- vendor-modules-proof (stock-first): 7 overlay + built-in audio ---
+VLOG=$LOGDIR/vendor-modules.log
+vlog() { echo "$(date '+%Y-%m-%d %H:%M:%S') vendor-modules-proof: $*" >> $VLOG; }
+for internal in tspp rdbg mpq_adapter mpq_dmx_hw_plugin wil6210 msm_11ad_proxy wlan; do
+  if [ -d /sys/module/$internal ]; then
+    vlog "OK: vendor module loaded: $internal"
+  else
+    vlog "FAIL: vendor module NOT loaded: $internal - check dmesg/avc"
+  fi
+done
+if grep -qi "sm8150" /proc/asound/cards 2>/dev/null; then
+  vlog "OK: built-in audio sound card present: $(head -1 /proc/asound/cards 2>/dev/null)"
+else
+  vlog "FAIL: no sm8150 sound card in /proc/asound/cards - built-in audio not probed"
+fi
+vlog "lsmod vendor lines: $(grep -cE '^(tspp|rdbg|mpq_adapter|mpq_dmx_hw_plugin|wil6210|msm_11ad_proxy|wlan) ' /proc/modules 2>/dev/null)/7"
+
 # --- NEW (A): double-bind guard [UNTESTED - to be verified after flashing] ---------
 # If the old separate billuhunter_fwbind module is still active, IT will
 # do the bind on this boot; binding from two places = risk of conflict.
