@@ -45,5 +45,5 @@ TOGGLES (all OFF / stock by default) - bh-toggles.sh
     sh bh-toggles.sh sound reset                (stock gains back)
   Stock values are saved before any change and restored by
   off/stock/reset. The charge daemon starts at boot only if a
-  charge-limit config exists. Kernel iowait boost node (default ON,
-  stock behaviour): policy*/schedutil/iowait_boost_enable
+  charge-limit config exists. Kernel iowait boost is always ON
+  (stock OxygenOS behaviour, no tunable node on this kernel).

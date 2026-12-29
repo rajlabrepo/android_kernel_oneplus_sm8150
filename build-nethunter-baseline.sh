@@ -1273,7 +1273,6 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM CONFIG_OPLUS_FEATURE_ACM_LOGGING \
   CONFIG_OPLUS_FEATURE_THEIA; do
   echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 done
-echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "Vendor feature configs appended"
 # modules repo at pin, acm/hung_task_enhance/qcom_minidump real code,
 # 7 weak definitions retired above. H.33 sync vs kernel H.40 skew noted.
@@ -1614,7 +1613,6 @@ open(f,'w').write(t.replace(old,'#include <linux/oplus_healthinfo/fg_uid.h>'))
 print('[baseline] oplus_fg.h include adaptation done')
 PYEOF
 cp block/oplus_foreground_io_opt/trace/oplus_foreground_io_opt_trace.h include/trace/oplus_foreground_io_opt_trace.h || die "fg trace header copy failed"
-echo "# CONFIG_OPLUS_JANK_INFO is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "L-V3 FG vendor trees done"
 
 
@@ -1948,7 +1946,7 @@ grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || echo 'CONFIG_OP
 # (stock OPPO_MOTOR=y, both MOTOR_*=y; tree drivers/misc/oplus_motor).
 # OPPO_MEM_MONITOR has no tree symbol. HEALTHINFO/JANK off is the
 # documented layer decision, kept. ARCH_FILE/FG_IO_OPT/NFC already =y.
-for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE; do
+for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO; do
   sed -i "s/^# $cfg is not set$/$cfg=y/" "$WORK/out-obj/.config"
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || echo "$cfg=y" >> "$WORK/out-obj/.config"
 done
@@ -1979,6 +1977,7 @@ done
 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$WORK/out-obj" "$WORK/out-obj/.config" "$REPO_DIR/nethunter-full.config" >/dev/null || die "nethunter fragment merge failed"
 sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
 echo "CONFIG_WIREGUARD=y" >> "$WORK/out-obj/.config"
+echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> "$WORK/out-obj/.config"
 make O="$WORK/out-obj" olddefconfig || die "olddefconfig failed"
 grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || die "OPLUS_COMMON_SOFT dropped by olddefconfig"
 grep -q '^CONFIG_OPLUS_HANS=y' "$WORK/out-obj/.config" || die "OPLUS_HANS dropped by olddefconfig"
@@ -1986,6 +1985,10 @@ grep -q '^CONFIG_OPLUS_DEVICE_IFNO=y' "$WORK/out-obj/.config" || die "OPLUS_DEVI
 grep -q '^CONFIG_OPLUS_MOTOR=y' "$WORK/out-obj/.config" || die "OPLUS_MOTOR dropped by olddefconfig"
 grep -q '^CONFIG_NFC_PN553_DEVICES=y' "$WORK/out-obj/.config" || die "NFC_PN553_DEVICES dropped by olddefconfig"
 grep -q '^CONFIG_NXP_P73_DEVICES=y' "$WORK/out-obj/.config" || die "NXP_P73_DEVICES dropped by olddefconfig"
+grep -q '^CONFIG_OPLUS_HEALTHINFO=y' "$WORK/out-obj/.config" || die "OPLUS_HEALTHINFO dropped by olddefconfig"
+grep -q '^CONFIG_OPLUS_JANK_INFO=y' "$WORK/out-obj/.config" || die "OPLUS_JANK_INFO dropped by olddefconfig"
+# NT_PEN stock me absent, donor Kconfig default-y se on hua tha: stock parity off
+if grep -q '^CONFIG_TOUCHPANEL_NT_PEN_SUPPORT=y' "$WORK/out-obj/.config"; then die "NT_PEN extra still on"; fi
 python3 - "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config" "$WORK/out/config-diff.txt" <<'PYEOF'
 import re,sys
 def parse(p):
@@ -2008,11 +2011,11 @@ cat "$WORK/out/config-diff.txt"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "EXT4 missing"
 grep -q "^CONFIG_F2FS_FS=y" "$WORK/out-obj/.config" || die "F2FS missing"
 grep -q "^CONFIG_SCSI_UFSHCD=y" "$WORK/out-obj/.config" || die "UFS missing"
-for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_HID CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS CONFIG_WIREGUARD; do grep -qE "^${cfg}=(y|m)$" "$WORK/out-obj/.config" || die "$cfg missing in final config"; done
+for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_HID CONFIG_HIDRAW CONFIG_HID_CP2112 CONFIG_USB_CONFIGFS_F_UVC CONFIG_DEFAULT_BBR CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS CONFIG_WIREGUARD; do grep -qE "^${cfg}=(y|m)$" "$WORK/out-obj/.config" || die "$cfg missing in final config"; done
 say "ikconfig + NetHunter fragment applied, KSU/SUSFS/WireGuard present"
 FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
 while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; grep -qE "^${sym}=(y|m)$" "$WORK/out-obj/.config" || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
-say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"
+say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"; [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
 echo '[baseline] scoped fixes block running'
 # agreed fixes: scoped defines + ion vars + no-rule obj
 python3 - <<'PYEOF'
@@ -2036,7 +2039,7 @@ PYEOF
 for s in ajust_flc ajust_zone_label page_to_flc list_sort_add is_reclaim_should_cancel GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT GET_UNMMAPED_AREA_FIRST_TIME GET_UNMMAPED_AREA_THIRD_TIME proc_va_feature_operations proc_free_area_fops update_oom_pid_and_time kgsl_get_unmmaped_area_from_anti_fragment; do
   ! grep -q "$s" kernel/oplus_link_stubs.c || die "MM stub still present: $s"
 done
-say "MM FLC stubs retired: 33 -> 21"
+say "link stubs remaining: 10 no-op functions (rootguard OFF surface included)"
 grep -q "void oplus_root_check_succ(unsigned long long" kernel/oplus_link_stubs.c || die "oplus_root documented OFF stub signature missing"
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
@@ -2413,6 +2416,15 @@ chmod 644 "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko"
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(wc -l < "$PACK/modules.tsv")
+MANUAL_COUNT=$(ls "$PACK/modules/manual"/*.ko | wc -l); AUTO_COUNT=$(ls "$PACK/backend"/*.ko | wc -l)
+python3 - "$PACK/README.txt" "$MODCOUNT" "$MANUAL_COUNT" "$AUTO_COUNT" <<'PYEOF' || die "README count rewrite failed"
+import re,sys
+p,total,manual,auto=sys.argv[1:5]; t=open(p).read()
+t=re.sub(r'A total of \d+ modules', f'A total of {total} modules', t)
+t=re.sub(r'MANUAL \(\d+\)', f'MANUAL ({manual})', t)
+t=re.sub(r'AUTO \(\d+\)', f'AUTO ({auto})', t)
+open(p,'w').write(t); print(f'[pack] README counts total={total} manual={manual} auto={auto}')
+PYEOF
 # deps.tsv regenerated fresh from each .ko modinfo (auto-dependency base)
 python3 - "$MODSTAGE" "$PACK/deps.tsv" "$PACK/modules.tsv" <<'PYEOF'
 import os, re, sys
