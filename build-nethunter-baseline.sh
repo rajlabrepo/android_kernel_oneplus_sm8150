@@ -114,7 +114,6 @@ mkdir -p "$RAW" "$MODSTAGE" "$EXT"
 stage() { say "=== $* ==="; }
 note() { say "[note] $*"; }
 run_live() { local label="$1"; shift; say "$label"; "$@"; }
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- "CROSS_COMPILE=$GCC_DIR/bin/aarch64-linux-android-")
 apply_patch() {
   local p="$1" mfile="${2:-}" mstr="${3:-}"
   if patch -d "$KSRC" -p1 --dry-run -R < "$p" >/dev/null 2>&1; then
