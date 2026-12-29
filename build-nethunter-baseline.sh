@@ -13,7 +13,7 @@ die() { echo "[true-baseline] ERROR: $*" >&2; exit 1; }
 # compile se pehle. Workflow checkout ke turant baad chalata hai.
 if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   bash -n "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: script syntax"
-  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16 CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO; do
+  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16 CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
     if grep -q "^$cfg=y" "$REPO_DIR/nethunter-full.config"; then die "preflight: $cfg fragment me on hai (bisect/healthinfo off hona chahiye)"; fi
   done
   grep -q '^CONFIG_PELT_UTIL_HALFLIFE_32=y' "$REPO_DIR/nethunter-full.config" || die "preflight: PELT32 missing"
@@ -686,6 +686,22 @@ PYEOF2
 # declares 3-arg vfs_open(path, file, cred). Restore cred argument.
 sed -i 's/error = vfs_open(&path, file);/error = vfs_open(\&path, file, current_cred());/' "$KSRC/fs/namei.c"
 grep -n "vfs_open" "$KSRC/fs/namei.c" || true
+# BISECT variant 2 (2026-12-30): KSU/SuSFS OFF isolate. Donor
+# fs/Makefile has unconditional obj-y += susfs.o; gate it on
+# CONFIG_KSU_SUSFS so the OFF variant really excludes SuSFS code
+# (and its ksu_cred/setup_selinux references). When KSU returns
+# in final, the gate compiles susfs.o again unchanged.
+python3 - "$KSRC/fs/Makefile" <<'PYEOF' || die "susfs.o gate failed"
+import sys
+p = sys.argv[1]; s = open(p).read()
+if 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' not in s:
+    assert s.count('obj-y += susfs.o') == 1, s.count('obj-y += susfs.o')
+    s = s.replace('obj-y += susfs.o', 'obj-$(CONFIG_KSU_SUSFS) += susfs.o', 1)
+    open(p, 'w').write(s); print('fs/Makefile susfs.o gated on CONFIG_KSU_SUSFS')
+assert 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' in open(p).read()
+assert 'obj-y += susfs.o' not in open(p).read()
+print('susfs.o gate verified')
+PYEOF
 
 
 # ---- pure stock build ----
@@ -2029,6 +2045,11 @@ echo "CONFIG_WIREGUARD=y" >> "$WORK/out-obj/.config"
 echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_JANK_INFO is not set" >> "$WORK/out-obj/.config"
+# BISECT variant 2: KSU/SuSFS OFF (donor Kconfig default y hai,
+# isliye explicit not-set; fragment me bhi not-set hai)
+echo "# CONFIG_KSU is not set" >> "$WORK/out-obj/.config"
+echo "# CONFIG_KSU_SUSFS is not set" >> "$WORK/out-obj/.config"
+echo "# CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER is not set" >> "$WORK/out-obj/.config"
 make O="$WORK/out-obj" olddefconfig || die "olddefconfig failed"
 grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || die "OPLUS_COMMON_SOFT dropped by olddefconfig"
 grep -q '^CONFIG_OPLUS_HANS=y' "$WORK/out-obj/.config" || die "OPLUS_HANS dropped by olddefconfig"
@@ -2041,6 +2062,12 @@ grep -q '^CONFIG_NXP_P73_DEVICES=y' "$WORK/out-obj/.config" || die "NXP_P73_DEVI
 if grep -q '^CONFIG_OPLUS_HEALTHINFO=y' "$WORK/out-obj/.config"; then die "OPLUS_HEALTHINFO unexpectedly on (bisect)"; fi
 if grep -q '^CONFIG_OPLUS_JANK_INFO=y' "$WORK/out-obj/.config"; then die "OPLUS_JANK_INFO unexpectedly on (bisect)"; fi
 say "HEALTHINFO/JANK OFF verified (bisect, genuine layer pending)"
+# BISECT variant 2: KSU/SuSFS OFF barkarar; on hua to build yahi
+# ruk jaye (variant 1 fail ke baad culprit isolate, final nahi)
+for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_MANUAL_HOOK CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
+  if grep -qE "^$cfg=(y|m)$" "$WORK/out-obj/.config"; then die "bisect2: $cfg still on"; fi
+done
+say "KSU/SuSFS OFF verified (bisect variant 2)"
 # NT_PEN stock me absent, donor Kconfig default-y se on hua tha: stock parity off
 if grep -q '^CONFIG_TOUCHPANEL_NT_PEN_SUPPORT=y' "$WORK/out-obj/.config"; then die "NT_PEN extra still on"; fi
 # BISECT 2026-12-29: early-risk built-ins must stay OFF (test-boot FAIL bisect)
@@ -2071,8 +2098,8 @@ cat "$WORK/out/config-diff.txt"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "EXT4 missing"
 grep -q "^CONFIG_F2FS_FS=y" "$WORK/out-obj/.config" || die "F2FS missing"
 grep -q "^CONFIG_SCSI_UFSHCD=y" "$WORK/out-obj/.config" || die "UFS missing"
-for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_HID CONFIG_HIDRAW CONFIG_HID_CP2112 CONFIG_USB_CONFIGFS_F_UVC CONFIG_DEFAULT_BBR CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS CONFIG_WIREGUARD; do grep -qE "^${cfg}=(y|m)$" "$WORK/out-obj/.config" || die "$cfg missing in final config"; done
-say "ikconfig + NetHunter fragment applied, KSU/SUSFS/WireGuard present"
+for cfg in CONFIG_HID CONFIG_HIDRAW CONFIG_HID_CP2112 CONFIG_USB_CONFIGFS_F_UVC CONFIG_DEFAULT_BBR CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS CONFIG_WIREGUARD; do grep -qE "^${cfg}=(y|m)$" "$WORK/out-obj/.config" || die "$cfg missing in final config"; done
+say "ikconfig + NetHunter fragment applied, KSU/SUSFS OFF (bisect2), WireGuard present"
 FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
 while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; grep -qE "^${sym}=(y|m)$" "$WORK/out-obj/.config" || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
 say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"; [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
@@ -2094,6 +2121,36 @@ try:
     open('kernel/oplus_link_stubs.c','w').write(t)
     t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; bool is_heavy_load_task(void *a){return false;} /* Oplus rootguard documented OFF: no ROOT_CHECK config/caller; setter known verifiedbootstate ORANGE=unlocked, ON is separate decision (KernelSU su kill risk). */ bool is_unlocked(void){return false;} void oplus_root_check_succ(unsigned long long a,unsigned long long b,unsigned long long c,unsigned int d){} void oplus_root_reboot(void){}\n')
 except OSError: pass
+PYEOF
+# BISECT variant 2: KSU/SuSFS OFF. Donor hook call sites are
+# #ifdef CONFIG_KSU/CONFIG_KSU_SUSFS guarded, but the port hunk
+# filter can drop a guard line; weak no-op stubs keep the link
+# safe if any caller survived unguarded. Guarded out entirely
+# when KSU returns in final. execveat stubs return -EINVAL
+# (donor semantics: not an su session).
+python3 - <<'PYEOF' || die "KSU bisect stub append failed"
+p = 'kernel/oplus_link_stubs.c'; s = open(p).read()
+marker = 'ksu_handle_execveat(int *fd'
+if marker not in s:
+    s += ('\n#ifndef CONFIG_KSU\n'
+          'struct filename;\n'
+          'bool ksu_vfs_read_hook;\n'
+          'bool ksu_input_hook;\n'
+          'int __attribute__((weak)) ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags) { return -22; }\n'
+          'int __attribute__((weak)) ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags) { return -22; }\n'
+          'int __attribute__((weak)) ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags, int *retval) { return 0; }\n'
+          'int __attribute__((weak)) ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode, int *unused_flags) { return 0; }\n'
+          'int __attribute__((weak)) ksu_handle_stat(int *dfd, struct filename **filename, int *flags) { return 0; }\n'
+          'int __attribute__((weak)) ksu_handle_sys_read(unsigned int fd) { return 0; }\n'
+          'void __attribute__((weak)) ksu_handle_vfs_fstat(unsigned int fd, long long *kstat_size_ptr) {}\n'
+          'int __attribute__((weak)) ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void **arg) { return 0; }\n'
+          'int __attribute__((weak)) ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value) { return 0; }\n'
+          'bool __attribute__((weak)) __ksu_is_allow_uid_for_current(unsigned int uid) { return false; }\n'
+          'bool __attribute__((weak)) susfs_is_current_proc_no_su(void) { return true; }\n'
+          '#endif /* !CONFIG_KSU bisect2 stubs */\n')
+    open(p, 'w').write(s); print('KSU bisect2 weak stubs appended')
+assert open(p).read().count(marker) == 1
+print('KSU bisect2 stubs verified')
 PYEOF
 ! grep -q "is_special_entry" kernel/oplus_link_stubs.c || die "is_special_entry stub still present"
 for s in ajust_flc ajust_zone_label page_to_flc list_sort_add is_reclaim_should_cancel GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT GET_UNMMAPED_AREA_FIRST_TIME GET_UNMMAPED_AREA_THIRD_TIME proc_va_feature_operations proc_free_area_fops update_oom_pid_and_time kgsl_get_unmmaped_area_from_anti_fragment; do
