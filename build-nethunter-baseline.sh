@@ -500,7 +500,11 @@ fi
 # Proven method (Build 2 record): the KSU 3.4.2 + SuSFS v2.4.0 integration
 # was ported from crDroid's own 17.0 branch of the same repo - NOT from
 # vanilla upstream KernelSU-Next (which has no in-tree SuSFS for 4.14).
-# BISECT variant 3 (2026-12-30, Sir haan): code-residue isolate.
+# BISECT variant 4 (2026-12-30, Sir order sahi karo): V3 booted partial,
+# culprit code-residue me. Probability half-split: WireGuard+tweak+
+# NEXT_BUDDY restored, sirf KSU port residue+weak stubs skipped.
+# Boot ho to culprit KSU residue/stub; fail ho to WG/tweak group.
+# (Variant 3 tha: teeno skip.)
 # Variant2 (KSU off, port residue present) bhi boot FAIL. Is variant
 # me KSU port stage, WireGuard copy aur tweak stage skip; config
 # variant2 jaisa (sirf WIREGUARD off). Boot ho to culprit residue
@@ -1751,7 +1755,6 @@ say "Batch1 SIM/RF + Theia real vendor code done"
 # donor implementation (drivers/net/wireguard + uapi header) and its
 # Kconfig/Makefile hooks from the KSUN17 donor worktree, before the
 # config assert (run 52452480382: CONFIG_WIREGUARD dropped).
-if false; then
 stage "2b - WireGuard donor copy (crDroid $KSUN_BRANCH)"
 if [ -d "$KSRC/drivers/net/wireguard" ] && grep -q '^config WIREGUARD$' "$KSRC/drivers/net/Kconfig"; then
   echo "  already present - skipping"
@@ -1786,8 +1789,7 @@ WGEOF
   grep -q 'obj-$(CONFIG_WIREGUARD) += wireguard/' "$KSRC/drivers/net/Makefile" || die "WIREGUARD Makefile hook failed"
   echo "  wireguard donor copy + hooks done"
 fi
-fi
-say "BISECT3: WireGuard copy SKIPPED"
+say "BISECT4: WireGuard copy RESTORED (KSU residue still skipped)"
 
 # ------------------------------------------------- Compat type definitions
 # Run 52454027506: KSU event_queue.h needs __poll_t and WireGuard
@@ -1841,7 +1843,6 @@ grep -q "struct __kernel_timespec" "$KSRC/include/uapi/linux/time.h" || die "__k
 grep -q "__kernel_time64_t" "$KSRC/include/uapi/asm-generic/posix_types.h" || die "__kernel_time64_t compat failed"
 echo "  compat types verified"
 
-if false; then
 stage "3 - Kernel tweak patches (proven order)"
 for p in \
   01-wq-power-efficient-default.patch \
@@ -1919,8 +1920,7 @@ for p in \
     apply_kcal_dimmer
   fi
 done
-fi
-say "BISECT3: tweak patch stage SKIPPED"
+say "BISECT4: tweak patch stage RESTORED"
 
 stage "4 - Module-build source fixes (Build 11 stage patches)"
 for p in "$SCRIPT_DIR"/patches/*.patch; do
@@ -1948,7 +1948,7 @@ fi
 # source line, no patch file was ever made for it - SCHED_FEAT default
 # false -> true (cache locality; A/B tested, no regression).
 FEAT="$KSRC/kernel/sched/features.h"
-if false && [ -f "$FEAT" ] && grep -q "SCHED_FEAT(NEXT_BUDDY, false)" "$FEAT"; then # BISECT3 skip
+if [ -f "$FEAT" ] && grep -q "SCHED_FEAT(NEXT_BUDDY, false)" "$FEAT"; then # BISECT3 skip
   sed -i 's/SCHED_FEAT(NEXT_BUDDY, false)/SCHED_FEAT(NEXT_BUDDY, true)/' "$FEAT" || true
   echo "NEXT_BUDDY scheduler tweak applied"
 fi
@@ -2055,7 +2055,7 @@ done
 # NetHunter fragment over ikconfig exact base (vermagic -perf+ kept)
 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$WORK/out-obj" "$WORK/out-obj/.config" "$REPO_DIR/nethunter-full.config" >/dev/null || die "nethunter fragment merge failed"
 sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
-echo "# CONFIG_WIREGUARD is not set" >> "$WORK/out-obj/.config" # BISECT3
+echo "CONFIG_WIREGUARD=y" >> "$WORK/out-obj/.config" # BISECT4 restored
 echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_JANK_INFO is not set" >> "$WORK/out-obj/.config"
@@ -2113,7 +2113,8 @@ grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "EXT4 missing"
 grep -q "^CONFIG_F2FS_FS=y" "$WORK/out-obj/.config" || die "F2FS missing"
 grep -q "^CONFIG_SCSI_UFSHCD=y" "$WORK/out-obj/.config" || die "UFS missing"
 for cfg in CONFIG_HID CONFIG_HIDRAW CONFIG_HID_CP2112 CONFIG_USB_CONFIGFS_F_UVC CONFIG_DEFAULT_BBR CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS; do grep -qE "^${cfg}=(y|m)$" "$WORK/out-obj/.config" || die "$cfg missing in final config"; done
-say "ikconfig + NetHunter fragment applied, KSU/SUSFS/WireGuard OFF, residue skipped (bisect3)"
+grep -q '^CONFIG_WIREGUARD=y' "$WORK/out-obj/.config" || die "WIREGUARD dropped (bisect4 restore)"
+say "ikconfig + NetHunter fragment applied, KSU/SUSFS OFF, WireGuard+tweak restored, KSU residue skipped (bisect4)"
 FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
 while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; grep -qE "^${sym}=(y|m)$" "$WORK/out-obj/.config" || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
 say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"; [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
