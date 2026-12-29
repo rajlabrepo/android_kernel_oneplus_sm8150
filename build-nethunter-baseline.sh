@@ -1953,6 +1953,28 @@ for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || echo "$cfg=y" >> "$WORK/out-obj/.config"
 done
 
+# NFC PN553/P73 wapas: stock CONFIG_NFC_PN553_DEVICES=y +
+# CONFIG_NXP_P73_DEVICES=y, lekin drivers/nfc/Kconfig unki Kconfig
+# source hi nahi karta (Makefile obj lines maujud hain), isliye
+# olddefconfig dono symbol gira deta tha (final absent, run
+# 52545140201 config-diff). Stock me CONFIG_NFC=n ke saath dono =y
+# hain, isliye source NFC menu ke BAHAR, oplus_nfc ke baad.
+python3 - "$KSRC/drivers/nfc/Kconfig" <<'NFCPYEOF' || die "NFC PN553/P73 Kconfig source fix failed"
+import pathlib,sys
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+anchor='source "drivers/nfc/oplus_nfc/Kconfig"'
+assert t.count(anchor)==1, t.count(anchor)
+for src in ('source "drivers/nfc/pn553-i2c/Kconfig"','source "drivers/nfc/p73-spi/Kconfig"'):
+    if src not in t:
+        t=t.replace(anchor, anchor+'\n'+src, 1)
+f.write_text(t)
+assert t.count('pn553-i2c/Kconfig')==1 and t.count('p73-spi/Kconfig')==1
+print('[nfc] PN553/P73 Kconfig sourced OK')
+NFCPYEOF
+for cfg in CONFIG_NFC_PN553_DEVICES CONFIG_NXP_P73_DEVICES; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || echo "$cfg=y" >> "$WORK/out-obj/.config"
+done
+
 # NetHunter fragment over ikconfig exact base (vermagic -perf+ kept)
 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$WORK/out-obj" "$WORK/out-obj/.config" "$REPO_DIR/nethunter-full.config" >/dev/null || die "nethunter fragment merge failed"
 sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
@@ -1962,6 +1984,8 @@ grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || die "OPLUS_COMM
 grep -q '^CONFIG_OPLUS_HANS=y' "$WORK/out-obj/.config" || die "OPLUS_HANS dropped by olddefconfig"
 grep -q '^CONFIG_OPLUS_DEVICE_IFNO=y' "$WORK/out-obj/.config" || die "OPLUS_DEVICE_IFNO dropped by olddefconfig"
 grep -q '^CONFIG_OPLUS_MOTOR=y' "$WORK/out-obj/.config" || die "OPLUS_MOTOR dropped by olddefconfig"
+grep -q '^CONFIG_NFC_PN553_DEVICES=y' "$WORK/out-obj/.config" || die "NFC_PN553_DEVICES dropped by olddefconfig"
+grep -q '^CONFIG_NXP_P73_DEVICES=y' "$WORK/out-obj/.config" || die "NXP_P73_DEVICES dropped by olddefconfig"
 python3 - "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config" "$WORK/out/config-diff.txt" <<'PYEOF'
 import re,sys
 def parse(p):
@@ -2218,6 +2242,27 @@ if [ "$SKIP_EXT" = "0" ]; then
   MT76="$VENDOR/mt76"
   if [ -d "$MT76" ]; then
     grep -q "linux/kernel.h" "$MT76/agg-rx.c" || sed -i 's|#include <linux/overflow.h>|#include <linux/kernel.h>\n#include <linux/overflow.h>|' "$MT76/agg-rx.c" || true
+    # mt76 usb.c sg_init_marker newer-kernel helper; pristine 4.14 me
+    # nahi (sg_mark_end hai). Proven shim build-stock-baseline.sh se:
+    # usb.c me hi chhota shim (upstream semantics: last entry sg_mark_end).
+    if ! grep -q 'static inline void sg_init_marker' "$MT76/usb.c"; then
+      [ "$(grep -c 'sg_init_marker' "$MT76/usb.c")" -eq 2 ] \
+        || die "mt76 usb.c sg_init_marker use count != 2"
+      grep -q '^#include "dma.h"$' "$MT76/usb.c" \
+        || die "mt76 usb.c dma.h anchor missing"
+      sed -i '/^#include "dma.h"$/a\
+#include <linux/version.h>\
+#include <linux/scatterlist.h>\
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 15, 0)\
+static inline void sg_init_marker(struct scatterlist *sgl,\
+\t\t\t\t  unsigned int nents)\
+{\
+\tsg_mark_end(\&sgl[nents - 1]);\
+}\
+#endif' "$MT76/usb.c"
+    fi
+    [ "$(grep -c 'static inline void sg_init_marker' "$MT76/usb.c")" -eq 1 ] \
+      || die "mt76 sg_init_marker shim insert failed"
     ext_make "$MT76" CONFIG_MT76_CORE=m CONFIG_MT76_USB=m CONFIG_MT76x0U=m CONFIG_MT76x2_COMMON=m CONFIG_MT76x2U=m
     for m in mt76 mt76-usb mt76x0 mt76x2-common mt76x2u; do
       f=$(find "$MT76" -name "$m.ko" | head -1); [ -n "$f" ] && cp "$f" "$RAW/" || die "mt76 module $m.ko missing after build"
