@@ -1812,10 +1812,16 @@ t = t.replace('obj-m += audio_extend_dlkm.o', 'obj-y += audio_extend_dlkm.o')
 t = t.replace('-Werror', '')
 ek.write_text(t)
 assert 'obj-y += audio_extend_dlkm.o' in ek.read_text()
-# Makefile: extend traversal + force autoconf/include for every subdir
+# Makefile: extend traversal + force autoconf/include for every subdir.
+# -U OP_SPECIFIC: stock DLKM build had no native-features -D, so q6afe
+# DSM block (afe_dsm_*) compiled and max98937 linked against it. In-tree
+# native features define it, gating DSM out -> vmlinux undefined afe_dsm_*
+# (run 52628310886). Undef in audio subdir restores stock macro env;
+# subdir-ccflags come after KBUILD_CFLAGS, so -U wins over top -D.
 mk = audio/'Makefile'; t = mk.read_text()
 add = ('\nobj-y += oplus_extend/\n'
-       'subdir-ccflags-y += -include $(srctree)/techpack/audio/config/sm8150autoconf.h '
+       'subdir-ccflags-y += -UOPLUS_FEATURE_OP_SPECIFIC_AUDIO_KERNEL '
+       '-include $(srctree)/techpack/audio/config/sm8150autoconf.h '
        '-I$(srctree)/techpack/audio/include -I$(srctree)/techpack/audio/include/uapi\n')
 if 'oplus_extend/' not in t:
     mk.write_text(t.rstrip() + '\n' + add)
