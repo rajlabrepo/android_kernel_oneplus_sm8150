@@ -9,11 +9,41 @@ LOG="$WORK/out/true-baseline-build.log"
 exec > >(tee -a "$LOG") 2>&1
 say() { echo "[true-baseline] $*"; }
 die() { echo "[true-baseline] ERROR: $*" >&2; exit 1; }
+# PREFLIGHT (Sir order 2026-12-29): seconds me error pakdo, download/
+# compile se pehle. Workflow checkout ke turant baad chalata hai.
+if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
+  bash -n "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: script syntax"
+  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16 CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO; do
+    if grep -q "^$cfg=y" "$REPO_DIR/nethunter-full.config"; then die "preflight: $cfg fragment me on hai (bisect/healthinfo off hona chahiye)"; fi
+  done
+  grep -q '^CONFIG_PELT_UTIL_HALFLIFE_32=y' "$REPO_DIR/nethunter-full.config" || die "preflight: PELT32 missing"
+  grep -q '^CONFIG_HID_CP2112=m' "$REPO_DIR/nethunter-full.config" || die "preflight: HID_CP2112 missing"
+  grep -q '^CONFIG_HIDRAW=y' "$REPO_DIR/nethunter-full.config" || die "preflight: HIDRAW missing (CP2112 dependency)"
+  # banner assert ke asal shabd template me hone chahiye (run 52538406202 sabak)
+  grep -rq "BilluHunter NetHunter Kernel" "$REPO_DIR/ak3-template" "$REPO_DIR/pack-skeleton" || die "preflight: kernel banner text template me nahi"
+  grep -q "K E R N E L   M O D U L E S" "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: module banner assert script me nahi"
+  # script jin patch files ko bulata hai woh maujud hon
+  for p in $(grep -oE 'patches/[A-Za-z0-9_.-]+\.patch' "$REPO_DIR/build-nethunter-baseline.sh" | sort -u); do
+    [ -f "$REPO_DIR/$p" ] || die "preflight: patch missing $p"
+  done
+  for f in nethunter-full.config assets/f22-stock.config ext-drivers.tar.xz firmware-bundle.tar.xz vendor-drivers.tar.xz; do
+    [ -s "$REPO_DIR/$f" ] || die "preflight: repo file missing/khaali $f"
+  done
+  say "preflight PASS (syntax, fragment, banner, patches, repo files)"
+  exit 0
+fi
 # Donor fetch with retry: run 52379294329 hung ~62 min in a bare
 # git clone (early EOF), compile never started. Low-speed abort +
 # timeout + 3 tries, partial dir cleaned each try, HEAD pin assert.
 fetch_pinned() { # url pin dest label
   local url="$1" pin="$2" dest="$3" label="$4" try
+  # Download cache: restored donor tree exact pin + clean ho to
+  # dobara download nahi (Sir order 2026-12-29).
+  if [ -d "$dest/.git" ] && [ "$(git -C "$dest" rev-parse HEAD 2>/dev/null)" = "$pin" ] \
+     && [ -z "$(git -C "$dest" status --porcelain 2>/dev/null)" ]; then
+    say "fetch $label CACHE HIT $pin (download skip)"
+    return 0
+  fi
   export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
   for try in 1 2 3; do
     rm -rf "$dest"
@@ -55,7 +85,16 @@ say "toolchain verified: clang 10.x r377782c (stock SDLLVM 10.0.7 not public), b
 export ARCH=arm64 SUBARCH=arm64
 if [ ! -f "$KSRC/Makefile" ]; then
   BUNDLE_OK=0
-  if [ -n "$TOKEN" ]; then
+  # Download cache: restored source tarball ho to release download skip
+  if [ -s "$WORK/kernel-source-180d7876.tar.xz" ]; then
+    say "source bundle CACHE HIT (download skip)"
+    sha256sum "$WORK/kernel-source-180d7876.tar.xz"
+    mkdir -p "$WORK/src-extract"
+    if tar -xJf "$WORK/kernel-source-180d7876.tar.xz" -C "$WORK/src-extract"; then
+      mv "$WORK/src-extract/ksrc" "$KSRC" && BUNDLE_OK=1
+    fi
+  fi
+  if [ "$BUNDLE_OK" != 1 ] && [ -n "$TOKEN" ]; then
     ASSET_ID=$(curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
       "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases?per_page=100" \
       | python3 -c '
