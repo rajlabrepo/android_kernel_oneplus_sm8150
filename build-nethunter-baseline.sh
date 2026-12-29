@@ -1631,6 +1631,47 @@ say "Batch1 SIM/RF + Theia real vendor code done"
 # BBR2 was STOPPED there. The shipped BBR2 is the later BUILD-10-BBR2
 # port (16-bbr2-experiment.patch: Dora stamp32 rework + tcp_bbr2.c) plus
 # the BBR2-FIX array fix (16-bbr2fix-*), both in the list below.
+# ------------------------------------------------- WireGuard (donor copy)
+# Pristine OnePlusOSS baseline tree has no WireGuard; the 26-27 Dec
+# build inherited it from the crDroid base tree. Copy the proven
+# donor implementation (drivers/net/wireguard + uapi header) and its
+# Kconfig/Makefile hooks from the KSUN17 donor worktree, before the
+# config assert (run 52452480382: CONFIG_WIREGUARD dropped).
+stage "2b - WireGuard donor copy (crDroid $KSUN_BRANCH)"
+if [ -d "$KSRC/drivers/net/wireguard" ] && grep -q '^config WIREGUARD$' "$KSRC/drivers/net/Kconfig"; then
+  echo "  already present - skipping"
+else
+  [ -d "$KSUN17/drivers/net/wireguard" ] || die "donor wireguard missing in KSUN17 tree"
+  rm -rf "$KSRC/drivers/net/wireguard"
+  cp -a "$KSUN17/drivers/net/wireguard" "$KSRC/drivers/net/wireguard"
+  cp -a "$KSUN17/include/uapi/linux/wireguard.h" "$KSRC/include/uapi/linux/wireguard.h"
+  python3 - "$KSUN17/drivers/net/Kconfig" "$KSRC/drivers/net/Kconfig" <<'WGEOF'
+import re, sys
+donor = open(sys.argv[1]).read()
+m = re.search(r'(?ms)^config WIREGUARD\n.*?^config WIREGUARD_DEBUG\n.*?(?=^config |\Z)', donor)
+if not m:
+    sys.exit("donor WIREGUARD Kconfig block not found")
+block = m.group(0).rstrip() + "\n\n"
+dst = open(sys.argv[2]).read()
+if "config WIREGUARD\n" not in dst:
+    anchor = "config DUMMY\n"
+    if anchor in dst:
+        # insert after the DUMMY block, before next config
+        i = dst.index(anchor)
+        j = dst.find("\nconfig ", i)
+        dst = dst[:j+1] + block + dst[j+1:]
+    else:
+        dst = dst.rstrip() + "\n\n" + block
+    open(sys.argv[2], "w").write(dst)
+print("wireguard Kconfig hook added")
+WGEOF
+  grep -q 'CONFIG_WIREGUARD' "$KSRC/drivers/net/Makefile" || \
+    sed -i '/^obj-$(CONFIG_DUMMY)/a obj-$(CONFIG_WIREGUARD) += wireguard/' "$KSRC/drivers/net/Makefile"
+  grep -q '^config WIREGUARD$' "$KSRC/drivers/net/Kconfig" || die "WIREGUARD Kconfig hook failed"
+  grep -q 'obj-$(CONFIG_WIREGUARD) += wireguard/' "$KSRC/drivers/net/Makefile" || die "WIREGUARD Makefile hook failed"
+  echo "  wireguard donor copy + hooks done"
+fi
+
 stage "3 - Kernel tweak patches (proven order)"
 for p in \
   01-wq-power-efficient-default.patch \
