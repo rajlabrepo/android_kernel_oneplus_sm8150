@@ -1787,6 +1787,23 @@ if '#define CONFIG_SND_SOC_TFA9894' not in t:
 ah.write_text(t)
 assert 'CONFIG_SND_SOC_WCD_CPE' not in ah.read_text()
 assert 'CONFIG_SOUND_CONTROL' not in ah.read_text()
+# DSM link trap (run 52628310886): max98937 calls afe_dsm_* unconditionally
+# (USE_DSM_MISC_DEV), but q6afe.c gates the definitions behind
+# CONFIG_SND_SOC_MAX98937, which the force-include did not deliver to
+# that TU. Stock has max98937 (auto.conf =y above), so drop only the
+# inner CONFIG gate in the copy; outer OPLUS_ARCH_EXTENDS gate stays.
+q6 = audio/'dsp/q6afe.c'; t = q6.read_text()
+gate = '#if defined(OPLUS_ARCH_EXTENDS) && !defined(OPLUS_FEATURE_OP_SPECIFIC_AUDIO_KERNEL)\n#ifdef CONFIG_SND_SOC_MAX98937\n'
+assert t.count(gate) == 2, t.count(gate)  # DSM param cases + DSM definitions
+t = t.replace(gate, '#if defined(OPLUS_ARCH_EXTENDS) && !defined(OPLUS_FEATURE_OP_SPECIFIC_AUDIO_KERNEL)\n/* stock max98937 present: DSM unconditional */\n')
+# matching inner #endif is the one right before outer #endif comment
+tail = '#endif\n#endif /* OPLUS_ARCH_EXTENDS */'
+assert t.count(tail) == 2, t.count(tail)
+t = t.replace(tail, '#endif /* OPLUS_ARCH_EXTENDS */')
+q6.write_text(t)
+for sym in ('afe_dsm_rx_get_params','afe_dsm_set_calib','afe_dsm_ramp_dn_cfg','afe_dsm_pre_calib','afe_dsm_post_calib','afe_dsm_get_calib','afe_dsm_set_status'):
+    assert f'EXPORT_SYMBOL({sym})' in q6.read_text(), sym
+print('[l-audio] q6afe DSM gate opened (stock max98937)')
 # Speaker-amp traversal trap: max989xx/ + tfa9894/ missing in KERNEL_BUILD
 kb = audio/'asoc/codecs/Kbuild'; t = kb.read_text()
 for d in ('max989xx/', 'tfa9894/'):
