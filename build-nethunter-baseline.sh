@@ -123,6 +123,34 @@ apply_patch() {
     patch -d "$KSRC" -p1 < "$p" >/dev/null && echo "  applied: $(basename "$p")"
   elif [ -n "$mfile" ] && grep -q "$mstr" "$KSRC/$mfile" 2>/dev/null; then
     echo "  already applied (marker verified; later patch overlaps context): $(basename "$p")"
+  elif grep -q '_defconfig' "$p"; then
+    # Proven ilaaj: some patches carry a defconfig file-diff whose context
+    # is the old tree's defconfig tail (e.g. 02-kprofiles CONFIG_KPROFILES
+    # after KSU lines) which the baseline defconfig does not have. The
+    # config symbols themselves are carried by nethunter-full.config, so
+    # strip only the *_defconfig file-diff sections and retry the rest.
+    local stripped; stripped="$(mktemp)"
+    python3 - "$p" "$stripped" <<'PYEOF'
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+lines = open(src).read().splitlines(keepends=True)
+out, skip = [], False
+for ln in lines:
+    if ln.startswith('diff --git ') or ln.startswith('--- a/') or ln.startswith('Index: '):
+        skip = '_defconfig' in ln
+    if not skip:
+        out.append(ln)
+open(dst, 'w').writelines(out)
+PYEOF
+    if patch -d "$KSRC" -p1 --dry-run -R < "$stripped" >/dev/null 2>&1; then
+      echo "  already applied (defconfig section stripped): $(basename "$p")"
+    elif patch -d "$KSRC" -p1 --dry-run < "$stripped" >/dev/null 2>&1; then
+      patch -d "$KSRC" -p1 < "$stripped" >/dev/null && echo "  applied (defconfig section stripped, symbols in nethunter-full.config): $(basename "$p")"
+    else
+      rm -f "$stripped"
+      die "patch does not apply cleanly (even defconfig-stripped): $p (see GAPS.md)"
+    fi
+    rm -f "$stripped"
   else
     die "patch does not apply cleanly: $p (see GAPS.md)"
   fi
