@@ -2088,6 +2088,14 @@ if '$(HDD_INC)' not in t.split('INCS :=',1)[1].split('\n\n',1)[0]:
     f.write_text(t)
 print('[batch1] qcacld INCS HDD/WMA OK')
 B1PYEOF
+mkdir -p "$NH_SRC/drivers/staging/qca-wifi-host-cmn/cfg/dispatcher/inc" "$NH_SRC/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/dfs/inc" "$NH_SRC/drivers/staging/qca-wifi-host-cmn/umac/regulatory/core/inc"
+python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B2PYEOF' || die "qcacld Kbuild nested include fix failed"
+import pathlib,sys,re
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+t2=re.sub(r'^[^\n]*UMAC_GPIO_INC[^\n]*UMAC_TARGET_GPIO_INC[^\n]*\n','',t,flags=re.M)
+if t2!=t: f.write_text(t2); print('[batch1] qcacld nested include removed')
+else: print('[batch1] qcacld nested include absent')
+B2PYEOF
 sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$NH_SRC/Makefile"
 cp "$WORK/out-obj/.config" "$NH_OUT/.config"
 echo "CONFIG_QCA_CLD_WLAN=m" >> "$NH_OUT/.config"
