@@ -2231,6 +2231,17 @@ if [ "$SKIP_EXT" = "0" ]; then
   # verify every expected module landed in the raw set.
   RTW88="$VENDOR/rtw88"
   if [ -d "$RTW88" ]; then
+    python3 - "$RTW88/main.h" <<'RTWPYEOF' || die "rtw88 static_assert shim failed"
+import pathlib,sys
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+if '#define static_assert' not in t:
+    anchor='#include <linux/version.h>'
+    assert t.count(anchor)==1, t.count(anchor)
+    shim=anchor+'\n#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)\n#define static_assert(expr) _Static_assert(expr, #expr)\n#endif'
+    t=t.replace(anchor,shim,1); f.write_text(t)
+assert t.count('#define static_assert')==1
+print('[ext] rtw88 static_assert shim OK')
+RTWPYEOF
     ext_make "$RTW88" KCFLAGS="-fno-builtin-wcslen -DRX_FLAG_NO_PSDU=0 -DNL80211_SCAN_FLAG_RANDOM_SN=0" \
       CONFIG_RTW88_CORE=m CONFIG_RTW88_USB=m CONFIG_RTW88_8723X=m CONFIG_RTW88_8723D=m \
       CONFIG_RTW88_8723DU=m CONFIG_RTW88_8821C=m CONFIG_RTW88_8821CU=m CONFIG_RTW88_8822B=m \
