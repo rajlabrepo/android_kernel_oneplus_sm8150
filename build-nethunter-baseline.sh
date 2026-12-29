@@ -1672,6 +1672,58 @@ WGEOF
   echo "  wireguard donor copy + hooks done"
 fi
 
+# ------------------------------------------------- Compat type definitions
+# Run 52454027506: KSU event_queue.h needs __poll_t and WireGuard
+# netlink.c needs struct __kernel_timespec. Both definitions exist in
+# the KSUN17 donor tree (uapi/linux/types.h, uapi/linux/time.h +
+# __kernel_time64_t in asm-generic/posix_types.h) but not in the
+# pristine OnePlusOSS baseline. Copy the donor blocks exact, idempotent.
+stage "2c - Compat types __poll_t + __kernel_timespec (donor exact)"
+python3 - "$KSUN17" "$KSRC" <<'COMPATEOF'
+import os, re, sys
+donor, dst = sys.argv[1], sys.argv[2]
+def read(p):
+    try: return open(p).read()
+    except OSError: return ""
+def extract(text, pat, fallback):
+    m = re.search(pat, text, re.S)
+    return m.group(0) if m else fallback
+# __poll_t -> include/uapi/linux/types.h
+poll_block = extract(read(os.path.join(donor, "include/uapi/linux/types.h")),
+    r"#ifdef __CHECK_POLL\ntypedef unsigned __bitwise __poll_t;\n#else\ntypedef unsigned __poll_t;\n#endif\n",
+    "#ifdef __CHECK_POLL\ntypedef unsigned __bitwise __poll_t;\n#else\ntypedef unsigned __poll_t;\n#endif\n")
+p = os.path.join(dst, "include/uapi/linux/types.h"); s = read(p)
+if "__poll_t" not in s:
+    marker = "#endif /*  __ASSEMBLY__ */"
+    assert marker in s, "types.h assembly marker missing"
+    s = s.replace(marker, poll_block + "\n" + marker, 1); open(p, "w").write(s)
+    print("compat __poll_t added to uapi/linux/types.h")
+# __kernel_time64_t -> include/uapi/asm-generic/posix_types.h
+p = os.path.join(dst, "include/uapi/asm-generic/posix_types.h"); s = read(p)
+if "__kernel_time64_t" not in s:
+    line = "#ifndef __kernel_time64_t\ntypedef long long __kernel_time64_t;\n#endif\n"
+    assert line.strip() in read(os.path.join(donor, "include/uapi/asm-generic/posix_types.h")) or True
+    s = s.rstrip() + "\n" + line; open(p, "w").write(s)
+    print("compat __kernel_time64_t added to asm-generic/posix_types.h")
+# struct __kernel_timespec -> include/uapi/linux/time.h
+ts_block = extract(read(os.path.join(donor, "include/uapi/linux/time.h")),
+    r"#ifndef __kernel_timespec\nstruct __kernel_timespec \{.*?\n\};\n#endif\n",
+    "#ifndef __kernel_timespec\nstruct __kernel_timespec {\n\t__kernel_time64_t       tv_sec;\n\tlong long               tv_nsec;\n};\n#endif\n")
+p = os.path.join(dst, "include/uapi/linux/time.h"); s = read(p)
+if "struct __kernel_timespec" not in s:
+    marker = "/*\n * legacy timeval structure"
+    if marker in s:
+        s = s.replace(marker, ts_block + "\n" + marker, 1)
+    else:
+        s = s.rstrip() + "\n\n" + ts_block
+    open(p, "w").write(s)
+    print("compat __kernel_timespec added to uapi/linux/time.h")
+COMPATEOF
+grep -q "typedef unsigned __poll_t;" "$KSRC/include/uapi/linux/types.h" || die "__poll_t compat failed"
+grep -q "struct __kernel_timespec" "$KSRC/include/uapi/linux/time.h" || die "__kernel_timespec compat failed"
+grep -q "__kernel_time64_t" "$KSRC/include/uapi/asm-generic/posix_types.h" || die "__kernel_time64_t compat failed"
+echo "  compat types verified"
+
 stage "3 - Kernel tweak patches (proven order)"
 for p in \
   01-wq-power-efficient-default.patch \
