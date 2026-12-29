@@ -599,7 +599,7 @@ echo "filename_lookup global definition verified in fs/namei.c"
 # SuSFS hunk-filter dropped three definitions whose hunks carry no
 # susfs/ksu keyword (run 52457664676 link: 6 undefined symbols).
 # Restore each exactly, filename_lookup style: check, add, assert.
-python3 - "$KSRC" <<'PYEOF2'
+python3 - "$KSRC" <<'PYEOF2' || die "dropped-definition restore failed"
 import sys
 root = sys.argv[1]
 # 1. mm/memory.c: SUS_MAP hunk replaced the tracepoint-creation lines;
@@ -616,13 +616,13 @@ assert '#include <trace/events/pagefault.h>' in open(p).read()
 #    do_execveat_common wrapper hunk was dropped, callers remain.
 p = root + '/fs/exec.c'; s = open(p).read()
 if 'static int do_execveat_common(' not in s:
-    assert 'int do_execve_file(struct file *file' in s
+    assert 'int do_execve(struct filename *filename,' in s
     wrapper = ('static int do_execveat_common(int fd, struct filename *filename,\n'
                '\t\t\t      struct user_arg_ptr argv,\n'
                '\t\t\t      struct user_arg_ptr envp,\n'
                '\t\t\t      int flags)\n'
                '{\n\treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);\n}\n\n')
-    s = s.replace('int do_execve_file(struct file *file', wrapper + 'int do_execve_file(struct file *file', 1)
+    s = s.replace('int do_execve(struct filename *filename,', wrapper + 'int do_execve(struct filename *filename,', 1)
     open(p, 'w').write(s); print('fs/exec.c do_execveat_common wrapper restored')
 assert 'static int do_execveat_common(' in open(p).read()
 # 3. fs/notify/inotify/inotify.h: fdinfo.c caller ported, donor
