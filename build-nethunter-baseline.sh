@@ -1790,17 +1790,19 @@ assert 'CONFIG_SOUND_CONTROL' not in ah.read_text()
 # Speaker-amp traversal trap: max989xx/ + tfa9894/ missing in KERNEL_BUILD
 kb = audio/'asoc/codecs/Kbuild'; t = kb.read_text()
 for d in ('max989xx/', 'tfa9894/'):
-    if f'obj-y += {d}' not in t:
-        assert 'obj-y += wcd937x/' in t
-        t = t.replace('obj-y += wcd937x/', 'obj-y += wcd937x/\nobj-y += '+d, 1)
+    if not re.search(r'obj-y\s*\+=\s*'+re.escape(d), t):
+        m = re.search(r'(?m)^(\s*obj-y\s*\+=\s*wcd937x/.*)$', t)
+        assert m, 'wcd937x traversal anchor missing'
+        t = t[:m.end()] + '\n\tobj-y\t+= ' + d + t[m.end():]
 kb.write_text(t)
-assert kb.read_text().count('obj-y += max989xx/') == 1
-assert kb.read_text().count('obj-y += tfa9894/') == 1
+assert len(re.findall(r'obj-y\s*\+=\s*max989xx/', kb.read_text())) == 1
+assert len(re.findall(r'obj-y\s*\+=\s*tfa9894/', kb.read_text())) == 1
 # AUDIO_ROOT/AUDIO_BLD_DIR donor layout -> this tree, every Kbuild
 for f in audio.rglob('Kbuild'):
     t = f.read_text(errors='ignore')
     t2 = re.sub(r'(?m)^[ \t]*AUDIO_BLD_DIR :=.*$', '\tAUDIO_BLD_DIR := $(srctree)', t)
     t2 = re.sub(r'(?m)^[ \t]*AUDIO_ROOT :=.*$', '\tAUDIO_ROOT := $(srctree)/techpack/audio', t2)
+    t2 = re.sub(r'(?m)^[ \t]*KDIR :=.*kernel/msm-.*$', 'KDIR := $(srctree)', t2)
     if t2 != t: f.write_text(t2)
 bad = [str(f) for f in audio.rglob('Kbuild') if 'kernel/msm-' in f.read_text(errors='ignore')]
 assert not bad, bad
