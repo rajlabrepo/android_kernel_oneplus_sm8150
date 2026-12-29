@@ -2399,10 +2399,10 @@ if grep -qE 'mount.*vendor|vdlkm|/tmp/vendor_mnt' "$AK3/anykernel.sh"; then
   die "AK3 vendor mount/copy block present - F.22 vendor is EROFS, Option B is module-zip only"
 fi
 [ ! -e "$AK3/vdlkm" ] || die "AK3 vdlkm staging present - kernel zip must be kernel only"
-grep -q 'B I L L U H U N T E R' "$AK3/anykernel.sh" || die "kernel banner name missing"
-grep -q 'B I L L U H U N T E R' "$PACK/customize.sh" || die "modules banner name missing"
-grep -q 'N E T H U N T E R   K E R N E L' "$AK3/anykernel.sh" || die "kernel banner line missing"
-grep -q 'N E T H U N T E R   M O D U L E S' "$PACK/customize.sh" || die "modules banner line missing"
+grep -q 'BilluHunter NetHunter Kernel' "$AK3/anykernel.sh" || die "kernel banner name missing"
+grep -q 'K E R N E L   M O D U L E S' "$PACK/customize.sh" || die "modules banner name missing"
+if grep -q 'K E R N E L   M O D U L E S' "$AK3/anykernel.sh"; then die "banners not separate"; fi
+# module banner line checked above
 [ -f "$PACK/unload-manual.sh" ] || die "unload-manual.sh missing from module zip"
 grep -q 'BH-FW-REFRESH' "$PACK/service.sh" || die "firmware mirror refresh missing in service.sh"
 grep -q 'retry passes' "$PACK/unload-manual.sh" || die "unload retry-order fix missing"
