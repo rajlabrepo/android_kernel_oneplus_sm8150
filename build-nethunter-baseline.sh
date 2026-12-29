@@ -1604,6 +1604,12 @@ grep -Eq 'obj-\$\(CONFIG_OPLUS_JANK_INFO\)[[:space:]]*\+=[[:space:]]*oplus_jank_
 mkdir -p include/linux/oplus_healthinfo
 cp "$FGSRC/oplus_healthinfo/include/oplus_fg.h" include/linux/oplus_healthinfo/oplus_fg.h || die "oplus_fg.h copy failed"
 test "$(stat -c%s include/linux/oplus_healthinfo/oplus_fg.h)" = "720" || die "oplus_fg.h size mismatch"
+# JANK asal header: sched.h CONFIG_OPLUS_JANK_INFO par struct
+# oplus_jank_monitor_info maangta hai; khaali stub se incomplete type
+# error (gaps build 52575824654). Donor asal header copy karo.
+cp "$FGSRC/oplus_healthinfo/include/oplus_jank_monitor.h" include/linux/oplus_healthinfo/oplus_jank_monitor.h || die "oplus_jank_monitor.h copy failed"
+test "$(stat -c%s include/linux/oplus_healthinfo/oplus_jank_monitor.h)" = "773" || die "oplus_jank_monitor.h size mismatch"
+grep -q "struct oplus_jank_monitor_info {" include/linux/oplus_healthinfo/oplus_jank_monitor.h || die "jank struct definition missing"
 cp fs/proc/oplus_healthinfo/fg_uid/fg_uid.h include/linux/oplus_healthinfo/fg_uid.h || die "fg_uid.h copy failed"
 python3 - <<'PYEOF'
 f='include/linux/oplus_healthinfo/oplus_fg.h'; t=open(f).read()
@@ -1989,6 +1995,12 @@ grep -q '^CONFIG_OPLUS_HEALTHINFO=y' "$WORK/out-obj/.config" || die "OPLUS_HEALT
 grep -q '^CONFIG_OPLUS_JANK_INFO=y' "$WORK/out-obj/.config" || die "OPLUS_JANK_INFO dropped by olddefconfig"
 # NT_PEN stock me absent, donor Kconfig default-y se on hua tha: stock parity off
 if grep -q '^CONFIG_TOUCHPANEL_NT_PEN_SUPPORT=y' "$WORK/out-obj/.config"; then die "NT_PEN extra still on"; fi
+# BISECT 2026-12-29: early-risk built-ins must stay OFF (test-boot FAIL bisect)
+for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16; do
+  if grep -q "^$cfg=y" "$WORK/out-obj/.config"; then die "bisect: $cfg still on"; fi
+done
+grep -q '^CONFIG_PELT_UTIL_HALFLIFE_32=y' "$WORK/out-obj/.config" || die "bisect: PELT halflife 32 missing"
+say "bisect early-risk built-ins OFF verified"
 python3 - "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config" "$WORK/out/config-diff.txt" <<'PYEOF'
 import re,sys
 def parse(p):
