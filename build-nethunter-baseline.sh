@@ -1951,8 +1951,12 @@ grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || echo 'CONFIG_OP
 # renames are OPLUS_MOTOR + MOTOR_DETECT_QOS + MOTOR_CLASS_INTERFACE
 # (stock OPPO_MOTOR=y, both MOTOR_*=y; tree drivers/misc/oplus_motor).
 # OPPO_MEM_MONITOR has no tree symbol. HEALTHINFO/JANK off is the
-# documented layer decision, kept. ARCH_FILE/FG_IO_OPT/NFC already =y.
-for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO; do
+# documented layer decision, kept: HEALTHINFO on karte hi OHM_*
+# constants + sched_stat_common/para + module_kset missing mile
+# (bisect run 52578460435 FAIL, header stub adhoora hai). Genuine
+# HEALTHINFO layer alag kaam hai; bisect me naya variable nahi.
+# ARCH_FILE/FG_IO_OPT/NFC already =y.
+for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE; do
   sed -i "s/^# $cfg is not set$/$cfg=y/" "$WORK/out-obj/.config"
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || echo "$cfg=y" >> "$WORK/out-obj/.config"
 done
@@ -1984,6 +1988,8 @@ done
 sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
 echo "CONFIG_WIREGUARD=y" >> "$WORK/out-obj/.config"
 echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> "$WORK/out-obj/.config"
+echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> "$WORK/out-obj/.config"
+echo "# CONFIG_OPLUS_JANK_INFO is not set" >> "$WORK/out-obj/.config"
 make O="$WORK/out-obj" olddefconfig || die "olddefconfig failed"
 grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || die "OPLUS_COMMON_SOFT dropped by olddefconfig"
 grep -q '^CONFIG_OPLUS_HANS=y' "$WORK/out-obj/.config" || die "OPLUS_HANS dropped by olddefconfig"
@@ -1991,8 +1997,11 @@ grep -q '^CONFIG_OPLUS_DEVICE_IFNO=y' "$WORK/out-obj/.config" || die "OPLUS_DEVI
 grep -q '^CONFIG_OPLUS_MOTOR=y' "$WORK/out-obj/.config" || die "OPLUS_MOTOR dropped by olddefconfig"
 grep -q '^CONFIG_NFC_PN553_DEVICES=y' "$WORK/out-obj/.config" || die "NFC_PN553_DEVICES dropped by olddefconfig"
 grep -q '^CONFIG_NXP_P73_DEVICES=y' "$WORK/out-obj/.config" || die "NXP_P73_DEVICES dropped by olddefconfig"
-grep -q '^CONFIG_OPLUS_HEALTHINFO=y' "$WORK/out-obj/.config" || die "OPLUS_HEALTHINFO dropped by olddefconfig"
-grep -q '^CONFIG_OPLUS_JANK_INFO=y' "$WORK/out-obj/.config" || die "OPLUS_JANK_INFO dropped by olddefconfig"
+# HEALTHINFO/JANK bisect me OFF barkarar (run 52578460435 OHM FAIL);
+# on hua to build yahi ruk jaye, chupchaap compile fail na ho.
+if grep -q '^CONFIG_OPLUS_HEALTHINFO=y' "$WORK/out-obj/.config"; then die "OPLUS_HEALTHINFO unexpectedly on (bisect)"; fi
+if grep -q '^CONFIG_OPLUS_JANK_INFO=y' "$WORK/out-obj/.config"; then die "OPLUS_JANK_INFO unexpectedly on (bisect)"; fi
+say "HEALTHINFO/JANK OFF verified (bisect, genuine layer pending)"
 # NT_PEN stock me absent, donor Kconfig default-y se on hua tha: stock parity off
 if grep -q '^CONFIG_TOUCHPANEL_NT_PEN_SUPPORT=y' "$WORK/out-obj/.config"; then die "NT_PEN extra still on"; fi
 # BISECT 2026-12-29: early-risk built-ins must stay OFF (test-boot FAIL bisect)
