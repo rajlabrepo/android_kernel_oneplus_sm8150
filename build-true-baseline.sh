@@ -1277,6 +1277,7 @@ print('[batch1] qcacld INCS HDD/WMA OK')
 B1PYEOF
 sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$NH_SRC/Makefile"
 cp "$WORK/out-obj/.config" "$NH_OUT/.config"
+echo "CONFIG_QCA_CLD_WLAN=m" >> "$NH_OUT/.config"
 cp "$WORK/out-obj/Module.symvers" "$NH_OUT/Module.symvers"
 make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" prepare scripts || die "qcacld prepare failed"
 make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" M=drivers/staging/qcacld-3.0 modules || die "qcacld wlan.ko compile failed"
