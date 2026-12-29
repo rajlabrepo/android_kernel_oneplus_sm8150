@@ -2184,6 +2184,7 @@ if [ "$SKIP_EXT" = "0" ]; then
   EUS="$VENDOR/rtl8188eus"
   if [ -d "$EUS" ]; then
     sed -i 's/u16 kflags/gfp_t kflags/g' "$EUS/os_dep/linux/rtw_cfgvendor.c" || true
+    sed -i 's/-Wno-cast-function-type//g' "$EUS/Makefile" || true
     sed -i 's/_RTL88814A_/_RTL8814A_/g' "$EUS/include/rtl8814a_sreset.h" || true
     # Pass CONFIG_RTL8188EU=m on the make command line: the driver's
     # Makefile builds via 'obj-$(CONFIG_RTL8188EU)' (line 2056) but only
@@ -2194,7 +2195,7 @@ if [ "$SKIP_EXT" = "0" ]; then
     # command-line variable is set before any Makefile is read, so the
     # obj- line expands to obj-m. (Attempt 31, 2026-12-10 04:17 IST.)
     # The symbol is used only in this Makefile, never in .c/.h files.
-    ext_make "$EUS" KCFLAGS="-fno-builtin-wcslen -Wno-parentheses-equality -Wno-enum-conversion -Wno-declaration-after-statement" CONFIG_RTL8188EU=m
+    ext_make "$EUS" KCFLAGS="-fno-builtin-wcslen -Wno-parentheses-equality -Wno-enum-conversion -Wno-declaration-after-statement -Wno-unknown-warning-option -Wno-error" CONFIG_RTL8188EU=m
     cp "$EUS/8188eu.ko" "$RAW/" || die "8188eu.ko missing"
   else
     note "rtl8188eus not present in vendor bundle - skipped (see GAPS.md)"
