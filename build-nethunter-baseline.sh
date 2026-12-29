@@ -13,7 +13,7 @@ die() { echo "[true-baseline] ERROR: $*" >&2; exit 1; }
 # compile se pehle. Workflow checkout ke turant baad chalata hai.
 if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   bash -n "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: script syntax"
-  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16 CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
+  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16 CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_WIREGUARD; do
     if grep -q "^$cfg=y" "$REPO_DIR/nethunter-full.config"; then die "preflight: $cfg fragment me on hai (bisect/healthinfo off hona chahiye)"; fi
   done
   grep -q '^CONFIG_PELT_UTIL_HALFLIFE_32=y' "$REPO_DIR/nethunter-full.config" || die "preflight: PELT32 missing"
@@ -500,6 +500,12 @@ fi
 # Proven method (Build 2 record): the KSU 3.4.2 + SuSFS v2.4.0 integration
 # was ported from crDroid's own 17.0 branch of the same repo - NOT from
 # vanilla upstream KernelSU-Next (which has no in-tree SuSFS for 4.14).
+# BISECT variant 3 (2026-12-30, Sir haan): code-residue isolate.
+# Variant2 (KSU off, port residue present) bhi boot FAIL. Is variant
+# me KSU port stage, WireGuard copy aur tweak stage skip; config
+# variant2 jaisa (sirf WIREGUARD off). Boot ho to culprit residue
+# me, fail ho to config built-ins me. Final me sab wapas aayega.
+if false; then
 stage "2 - KernelSU-Next 3.4.2 + SuSFS v2.4.0 port (from crDroid $KSUN_BRANCH)"
 if grep -q 'SUSFS_VERSION "v2.4.0"' "$KSRC/include/linux/susfs.h" 2>/dev/null; then
   echo "port already present - skipping"
@@ -702,6 +708,8 @@ assert 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' in open(p).read()
 assert 'obj-y += susfs.o' not in open(p).read()
 print('susfs.o gate verified')
 PYEOF
+fi
+say "BISECT3: KSU port stage SKIPPED (code-residue isolate)"
 
 
 # ---- pure stock build ----
@@ -1743,6 +1751,7 @@ say "Batch1 SIM/RF + Theia real vendor code done"
 # donor implementation (drivers/net/wireguard + uapi header) and its
 # Kconfig/Makefile hooks from the KSUN17 donor worktree, before the
 # config assert (run 52452480382: CONFIG_WIREGUARD dropped).
+if false; then
 stage "2b - WireGuard donor copy (crDroid $KSUN_BRANCH)"
 if [ -d "$KSRC/drivers/net/wireguard" ] && grep -q '^config WIREGUARD$' "$KSRC/drivers/net/Kconfig"; then
   echo "  already present - skipping"
@@ -1777,6 +1786,8 @@ WGEOF
   grep -q 'obj-$(CONFIG_WIREGUARD) += wireguard/' "$KSRC/drivers/net/Makefile" || die "WIREGUARD Makefile hook failed"
   echo "  wireguard donor copy + hooks done"
 fi
+fi
+say "BISECT3: WireGuard copy SKIPPED"
 
 # ------------------------------------------------- Compat type definitions
 # Run 52454027506: KSU event_queue.h needs __poll_t and WireGuard
@@ -1830,6 +1841,7 @@ grep -q "struct __kernel_timespec" "$KSRC/include/uapi/linux/time.h" || die "__k
 grep -q "__kernel_time64_t" "$KSRC/include/uapi/asm-generic/posix_types.h" || die "__kernel_time64_t compat failed"
 echo "  compat types verified"
 
+if false; then
 stage "3 - Kernel tweak patches (proven order)"
 for p in \
   01-wq-power-efficient-default.patch \
@@ -1907,6 +1919,8 @@ for p in \
     apply_kcal_dimmer
   fi
 done
+fi
+say "BISECT3: tweak patch stage SKIPPED"
 
 stage "4 - Module-build source fixes (Build 11 stage patches)"
 for p in "$SCRIPT_DIR"/patches/*.patch; do
@@ -1934,7 +1948,7 @@ fi
 # source line, no patch file was ever made for it - SCHED_FEAT default
 # false -> true (cache locality; A/B tested, no regression).
 FEAT="$KSRC/kernel/sched/features.h"
-if [ -f "$FEAT" ] && grep -q "SCHED_FEAT(NEXT_BUDDY, false)" "$FEAT"; then
+if false && [ -f "$FEAT" ] && grep -q "SCHED_FEAT(NEXT_BUDDY, false)" "$FEAT"; then # BISECT3 skip
   sed -i 's/SCHED_FEAT(NEXT_BUDDY, false)/SCHED_FEAT(NEXT_BUDDY, true)/' "$FEAT" || true
   echo "NEXT_BUDDY scheduler tweak applied"
 fi
@@ -2041,7 +2055,7 @@ done
 # NetHunter fragment over ikconfig exact base (vermagic -perf+ kept)
 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$WORK/out-obj" "$WORK/out-obj/.config" "$REPO_DIR/nethunter-full.config" >/dev/null || die "nethunter fragment merge failed"
 sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
-echo "CONFIG_WIREGUARD=y" >> "$WORK/out-obj/.config"
+echo "# CONFIG_WIREGUARD is not set" >> "$WORK/out-obj/.config" # BISECT3
 echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> "$WORK/out-obj/.config"
 echo "# CONFIG_OPLUS_JANK_INFO is not set" >> "$WORK/out-obj/.config"
@@ -2067,7 +2081,7 @@ say "HEALTHINFO/JANK OFF verified (bisect, genuine layer pending)"
 for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_MANUAL_HOOK CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
   if grep -qE "^$cfg=(y|m)$" "$WORK/out-obj/.config"; then die "bisect2: $cfg still on"; fi
 done
-say "KSU/SuSFS OFF verified (bisect variant 2)"
+say "KSU/SuSFS OFF verified (bisect variant 3)"
 # NT_PEN stock me absent, donor Kconfig default-y se on hua tha: stock parity off
 if grep -q '^CONFIG_TOUCHPANEL_NT_PEN_SUPPORT=y' "$WORK/out-obj/.config"; then die "NT_PEN extra still on"; fi
 # BISECT 2026-12-29: early-risk built-ins must stay OFF (test-boot FAIL bisect)
@@ -2098,8 +2112,8 @@ cat "$WORK/out/config-diff.txt"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "EXT4 missing"
 grep -q "^CONFIG_F2FS_FS=y" "$WORK/out-obj/.config" || die "F2FS missing"
 grep -q "^CONFIG_SCSI_UFSHCD=y" "$WORK/out-obj/.config" || die "UFS missing"
-for cfg in CONFIG_HID CONFIG_HIDRAW CONFIG_HID_CP2112 CONFIG_USB_CONFIGFS_F_UVC CONFIG_DEFAULT_BBR CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS CONFIG_WIREGUARD; do grep -qE "^${cfg}=(y|m)$" "$WORK/out-obj/.config" || die "$cfg missing in final config"; done
-say "ikconfig + NetHunter fragment applied, KSU/SUSFS OFF (bisect2), WireGuard present"
+for cfg in CONFIG_HID CONFIG_HIDRAW CONFIG_HID_CP2112 CONFIG_USB_CONFIGFS_F_UVC CONFIG_DEFAULT_BBR CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS; do grep -qE "^${cfg}=(y|m)$" "$WORK/out-obj/.config" || die "$cfg missing in final config"; done
+say "ikconfig + NetHunter fragment applied, KSU/SUSFS/WireGuard OFF, residue skipped (bisect3)"
 FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
 while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; grep -qE "^${sym}=(y|m)$" "$WORK/out-obj/.config" || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
 say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"; [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
@@ -2128,6 +2142,7 @@ PYEOF
 # safe if any caller survived unguarded. Guarded out entirely
 # when KSU returns in final. execveat stubs return -EINVAL
 # (donor semantics: not an su session).
+if false; then # BISECT3: no KSU callers, stubs not needed
 python3 - <<'PYEOF' || die "KSU bisect stub append failed"
 p = 'kernel/oplus_link_stubs.c'; s = open(p).read()
 marker = 'ksu_handle_execveat(int *fd'
@@ -2152,6 +2167,8 @@ if marker not in s:
 assert open(p).read().count(marker) == 1
 print('KSU bisect2 stubs verified')
 PYEOF
+fi
+say "BISECT3: KSU weak stubs SKIPPED"
 ! grep -q "is_special_entry" kernel/oplus_link_stubs.c || die "is_special_entry stub still present"
 for s in ajust_flc ajust_zone_label page_to_flc list_sort_add is_reclaim_should_cancel GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT GET_UNMMAPED_AREA_FIRST_TIME GET_UNMMAPED_AREA_THIRD_TIME proc_va_feature_operations proc_free_area_fops update_oom_pid_and_time kgsl_get_unmmaped_area_from_anti_fragment; do
   ! grep -q "$s" kernel/oplus_link_stubs.c || die "MM stub still present: $s"
