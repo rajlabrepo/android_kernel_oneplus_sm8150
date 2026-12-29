@@ -2092,9 +2092,10 @@ mkdir -p "$NH_SRC/drivers/staging/qca-wifi-host-cmn/cfg/dispatcher/inc" "$NH_SRC
 python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B2PYEOF' || die "qcacld Kbuild nested include fix failed"
 import pathlib,sys,re
 f=pathlib.Path(sys.argv[1]); t=f.read_text()
-t2=re.sub(r'^[^\n]*UMAC_GPIO_INC[^\n]*UMAC_TARGET_GPIO_INC[^\n]*\n','',t,flags=re.M)
-if t2!=t: f.write_text(t2); print('[batch1] qcacld nested include removed')
-else: print('[batch1] qcacld nested include absent')
+bad='-I$(WLAN_COMMON_INC)/$(UMAC_TARGET_GPIO_INC)'
+assert t.count(bad)==1, t.count(bad)
+f.write_text(t.replace(bad,'$(UMAC_TARGET_GPIO_INC)'))
+print('[batch1] qcacld nested include fixed')
 B2PYEOF
 sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$NH_SRC/Makefile"
 cp "$WORK/out-obj/.config" "$NH_OUT/.config"
