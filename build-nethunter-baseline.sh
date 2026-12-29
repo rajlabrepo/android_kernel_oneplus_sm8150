@@ -1823,6 +1823,18 @@ print('[l-audio] config/Kbuild fixes OK: 43 =y, CPE out, amps traversed')
 AUDPYEOF
 [ -z "$(find "$KSRC/techpack/audio" -xtype l -print -quit)" ] || die "L-AUDIO broken symlink remains"
 [ -z "$(git -C "$WORK/donor-vendor" status --porcelain)" ] || die "L-AUDIO donor tree dirty (cache poison)"
+# Parent wiring: OOS tree techpack/ only traverses stub/ (run 52626826315
+# fail: audio/ traversal missing). Append to whichever file kbuild reads
+# (Kbuild wins over Makefile; creating Kbuild alone would drop stub/).
+if ! grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/null; then
+  if [ -f "$KSRC/techpack/Kbuild" ]; then
+    echo "obj-y += audio/" >> "$KSRC/techpack/Kbuild"
+  elif [ -f "$KSRC/techpack/Makefile" ]; then
+    echo "obj-y += audio/" >> "$KSRC/techpack/Makefile"
+  else
+    echo "obj-y += audio/" > "$KSRC/techpack/Kbuild"
+  fi
+fi
 grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/null || die "techpack audio wiring missing"
 say "L-AUDIO stock built-in staged (donor clean, cache safe)"
 
