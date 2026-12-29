@@ -1823,10 +1823,14 @@ print('[l-audio] config/Kbuild fixes OK: 43 =y, CPE out, amps traversed')
 AUDPYEOF
 [ -z "$(find "$KSRC/techpack/audio" -xtype l -print -quit)" ] || die "L-AUDIO broken symlink remains"
 [ -z "$(git -C "$WORK/donor-vendor" status --porcelain)" ] || die "L-AUDIO donor tree dirty (cache poison)"
-# Parent wiring: OOS tree techpack/ only traverses stub/ (run 52626826315
-# fail: audio/ traversal missing). Append to whichever file kbuild reads
-# (Kbuild wins over Makefile; creating Kbuild alone would drop stub/).
-if ! grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/null; then
+# Parent wiring (run 52626826315 fail was my assert, not wiring): OOS
+# techpack/Kbuild auto-traverses every techpack subdir (techpack-dirs
+# find), so audio/ is included with no literal "audio/" string. Only
+# append explicit traversal if neither auto-dirs nor audio/ is present
+# (appending on top of auto-dirs would traverse audio twice).
+if grep -q "techpack-dirs" "$KSRC/techpack/Kbuild" 2>/dev/null; then
+  say "techpack auto-traversal present (audio/ included by techpack-dirs)"
+elif ! grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/null; then
   if [ -f "$KSRC/techpack/Kbuild" ]; then
     echo "obj-y += audio/" >> "$KSRC/techpack/Kbuild"
   elif [ -f "$KSRC/techpack/Makefile" ]; then
@@ -1835,7 +1839,9 @@ if ! grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/
     echo "obj-y += audio/" > "$KSRC/techpack/Kbuild"
   fi
 fi
-grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/null || die "techpack audio wiring missing"
+grep -qE "techpack-dirs|audio/" "$KSRC/techpack/Kbuild" 2>/dev/null \
+  || grep -q "audio/" "$KSRC/techpack/Makefile" 2>/dev/null \
+  || die "techpack audio wiring missing"
 say "L-AUDIO stock built-in staged (donor clean, cache safe)"
 
 # ------------------------------------------------------------ kernel patches
