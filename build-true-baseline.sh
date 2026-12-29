@@ -154,11 +154,7 @@ print('[baseline] Kconfig stubs created:', len(missing))
 # boot_mode duplicate: empty the copied stub
 try: open('include/soc/oplus/boot_mode.h','w').write('#pragma once\n#include <soc/oplus/system/boot_mode.h>\n')
 except OSError: pass
-for mf in ['drivers/misc/Makefile']:
-    try:
-        lines=open(mf).read().splitlines(True)
-        open(mf,'w').write(''.join(l for l in lines if not any(o in l for o in ['op_ant_detect.o','sim_detect.o'])))
-    except OSError: pass
+# Batch1: sim/ant Makefile lines kept, real vendor code in Batch1 block
 
 # 12-error fixes
 import re as _re
@@ -201,7 +197,7 @@ try:
 except OSError: pass
 
 try:
-    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
     t=open('kernel/Makefile').read()
     if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
 except OSError: pass
@@ -1076,6 +1072,56 @@ echo "# CONFIG_OPLUS_JANK_INFO is not set" >> arch/arm64/configs/vendor/sm8150-p
 say "L-V3 FG vendor trees done"
 
 
+# ---- Batch1 exact-stock (Sir order 29 Dec 09:00 IST, both-Jarvis plan) ----
+# SIM/RF real vendor code + Theia black/bright real code. Vendor pin
+# 993439581252 sizes asserted. Stubs for black/bright retired above.
+MISCSRC="$WORK/donor-vendor/vendor/oplus/kernel/misc"
+for spec in "sim_detect.c 3854" "op_ant_detect.c 12523" "oplus_rf_cable_monitor.c 17666"; do
+  set -- $spec
+  test -s "$MISCSRC/$1" || die "vendor misc file missing: $1"
+  test "$(stat -c%s "$MISCSRC/$1")" = "$2" || die "vendor misc size mismatch: $1"
+  rm -f "drivers/misc/$1"
+  cp "$MISCSRC/$1" "drivers/misc/$1" || die "misc copy failed: $1"
+done
+python3 - <<'B1PYEOF'
+import pathlib
+mf=pathlib.Path('drivers/misc/Makefile'); mt=mf.read_text()
+for obj,cfg in [('sim_detect.o','CONFIG_SIM_DETECT'),('op_ant_detect.o','CONFIG_SIM_DETECT'),('oplus_rf_cable_monitor.o','CONFIG_OPLUS_RF_CABLE_MONITOR')]:
+    if obj not in mt:
+        mt += '\nobj-$(' + cfg + ') += ' + obj + '\n'
+mf.write_text(mt)
+for obj in ['sim_detect.o','op_ant_detect.o','oplus_rf_cable_monitor.o']:
+    assert obj in mf.read_text(), obj
+print('[batch1] misc Makefile wiring OK')
+B1PYEOF
+THEIASRC="$WORK/donor-vendor/vendor/oplus/kernel/system/theia"
+rm -rf drivers/soc/oplus/system/theia
+cp -r "$THEIASRC" drivers/soc/oplus/system/theia || die "theia copy failed"
+for spec in "black_screen_check.c 12222" "bright_screen_check.c 13761" "theia_kevent_kernel.c 6382" "powerkey_monitor.c 13349" "Makefile 326" "Kconfig 276"; do
+  set -- $spec
+  test "$(stat -c%s "drivers/soc/oplus/system/theia/$1")" = "$2" || die "theia size mismatch: $1"
+done
+grep -q "EXPORT_SYMBOL(black_screen_timer_restart)" drivers/soc/oplus/system/theia/black_screen_check.c || die "black_screen real export missing"
+grep -q "EXPORT_SYMBOL(bright_screen_timer_restart)" drivers/soc/oplus/system/theia/bright_screen_check.c || die "bright_screen real export missing"
+! grep -q "black_screen_timer_restart" kernel/oplus_link_stubs.c || die "black_screen stub still present"
+mkdir -p include/soc/oplus/system
+cp "$WORK/donor-vendor/vendor/oplus/kernel/system/include/oplus_brightscreen_check.h" include/soc/oplus/system/oplus_brightscreen_check.h || die "brightscreen header copy failed"
+cp "$WORK/donor-vendor/vendor/oplus/kernel/system/include/oplus_bscheck.h" include/soc/oplus/system/oplus_bscheck.h || die "bscheck header copy failed"
+grep -q "bright_screen_timer_restart" include/soc/oplus/system/oplus_brightscreen_check.h || die "brightscreen header empty"
+grep -q "black_screen_timer_restart" include/soc/oplus/system/oplus_bscheck.h || die "bscheck header empty"
+python3 - <<'B1PYEOF'
+import pathlib
+mf=pathlib.Path('drivers/soc/oplus/system/Makefile'); mt=mf.read_text()
+if 'theia/' not in mt: mf.write_text(mt+'obj-$(CONFIG_OPLUS_FEATURE_THEIA) += theia/\n')
+kf=pathlib.Path('drivers/soc/oplus/system/Kconfig'); kt=kf.read_text()
+if 'theia/Kconfig' not in kt: kf.write_text(kt+'source "drivers/soc/oplus/system/theia/Kconfig"\n')
+print('[batch1] theia wiring OK')
+B1PYEOF
+echo "CONFIG_SIM_DETECT=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_OPLUS_RF_CABLE_MONITOR=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_OPLUS_FEATURE_THEIA=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "Batch1 SIM/RF + Theia real vendor code done"
+
 # ---- stock F.22 ikconfig exact ----
 [ -f "$REPO_DIR/assets/f22-stock.config" ] || die "stock config missing"
 mkdir -p "$WORK/out-obj"
@@ -1140,11 +1186,7 @@ def prepend(path,line):
     if line not in txt: open(path,'w').write(line+'\n'+txt)
 prepend('drivers/irqchip/irq-gic-v3.c','#define IRQ_NAME_GLINK 0')
 prepend('drivers/staging/android/ion/ion.c','#include <linux/atomic.h>\nstatic int ion_cnt_enable; static atomic_long_t ion_total_size;')
-for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
-    try:
-        lines=open(mf).read().splitlines(True)
-        open(mf,'w').write(''.join(l for l in lines if obj not in l))
-    except OSError: pass
+# Batch1: rf_cable Makefile line kept, real vendor code in Batch1 block
 
 try:
     t=open('kernel/oplus_link_stubs.c').read()
@@ -1205,6 +1247,51 @@ cp "$WORK/out-obj/arch/arm64/boot/Image" "$WORK/out/Image"
 [ -s "$WORK/out-obj/Module.symvers" ] && cp "$WORK/out-obj/Module.symvers" "$WORK/out/Module.symvers" || true
 say "Image $(stat -c%s "$WORK/out/Image") bytes md5 $(md5sum "$WORK/out/Image"|cut -d' ' -f1) sha256 $(sha256sum "$WORK/out/Image"|cut -d' ' -f1)"
 say "utsrelease $(cat "$WORK/out/utsrelease.txt") modules $(cat "$WORK/out/module-count.txt")"
+
+# ---- Batch1 Route-B signed wlan.ko + module signature/CRC milan ----
+grep -q '^CONFIG_MODULE_SIG_FORCE=y' "$WORK/out-obj/.config" || die "MODULE_SIG_FORCE missing"
+grep -q '^CONFIG_MODVERSIONS=y' "$WORK/out-obj/.config" || die "MODVERSIONS missing"
+grep -q '^CONFIG_MODULE_SIG_SHA512=y' "$WORK/out-obj/.config" || die "MODULE_SIG_SHA512 missing"
+[ -s "$WORK/out-obj/certs/signing_key.pem" ] || die "kernel signing key missing"
+[ -s "$WORK/out-obj/certs/signing_key.x509" ] || die "kernel signing cert missing"
+[ -x "$WORK/out-obj/scripts/sign-file" ] || die "sign-file missing"
+VENDOR_BUNDLE="$WORK/vendor-bundle"; rm -rf "$VENDOR_BUNDLE"; mkdir -p "$VENDOR_BUNDLE"
+tar --no-same-owner -xJf "$REPO_DIR/vendor-drivers.tar.xz" -C "$VENDOR_BUNDLE" || die "vendor bundle extract failed"
+[ -d "$VENDOR_BUNDLE/qcacld-3.0" ] || die "qcacld-3.0 missing in bundle"
+NH_SRC="$WORK/kernel-qcacld"; NH_OUT="$WORK/out-qcacld"
+rm -rf "$NH_SRC" "$NH_OUT"; mkdir -p "$NH_SRC" "$NH_OUT"
+tar -C "$KSRC" --exclude=.git --exclude=out -cf - . | tar -C "$NH_SRC" --no-same-owner -xf - || die "qcacld tree copy failed"
+mkdir -p "$NH_SRC/drivers/staging/qcacld-3.0" "$NH_SRC/drivers/staging/qca-wifi-host-cmn"
+cp -a "$VENDOR_BUNDLE/qcacld-3.0/." "$NH_SRC/drivers/staging/qcacld-3.0/"
+cp -a "$VENDOR_BUNDLE/qca-wifi-host-cmn/." "$NH_SRC/drivers/staging/qca-wifi-host-cmn/"
+[ -d "$NH_SRC/drivers/staging/fw-api" ] || cp -a "$VENDOR_BUNDLE/fw-api" "$NH_SRC/drivers/staging/fw-api"
+python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B1PYEOF' || die "qcacld Kbuild INCS fix failed"
+import pathlib,sys
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+anchor='INCS := -I $(srctree)/$(WLAN_ROOT)/inc \\\n'
+assert t.count(anchor)==1, t.count(anchor)
+if '$(HDD_INC)' not in t.split('INCS :=',1)[1].split('\n\n',1)[0]:
+    t=t.replace(anchor, anchor+'\t\t$(HDD_INC) \\\n\t\t$(WMA_INC) \\\n',1)
+    f.write_text(t)
+print('[batch1] qcacld INCS HDD/WMA OK')
+B1PYEOF
+sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$NH_SRC/Makefile"
+cp "$WORK/out-obj/.config" "$NH_OUT/.config"
+cp "$WORK/out-obj/Module.symvers" "$NH_OUT/Module.symvers"
+make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" prepare scripts || die "qcacld prepare failed"
+make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" M=drivers/staging/qcacld-3.0 modules || die "qcacld wlan.ko compile failed"
+[ -s "$NH_OUT/drivers/staging/qcacld-3.0/wlan.ko" ] || die "wlan.ko missing after compile"
+cp "$NH_OUT/drivers/staging/qcacld-3.0/wlan.ko" "$WORK/out/qca_cld3_wlan.ko"
+"$GCC_DIR/bin/aarch64-linux-android-strip" --strip-debug "$WORK/out/qca_cld3_wlan.ko" || die "wlan strip failed"
+"$WORK/out-obj/scripts/sign-file" sha512 "$WORK/out-obj/certs/signing_key.pem" "$WORK/out-obj/certs/signing_key.x509" "$WORK/out/qca_cld3_wlan.ko" || die "wlan sign failed"
+python3 - "$WORK/out/qca_cld3_wlan.ko" "$WORK/out/utsrelease.txt" <<'B1PYEOF' || die "wlan signature/vermagic assert failed"
+import sys
+data=open(sys.argv[1],'rb').read(); rel=open(sys.argv[2]).read().strip()
+assert data.endswith(b'~Module signature appended~\n'), "signature trailer missing"
+assert rel.encode() in data, "vermagic release not in wlan.ko"
+print("[batch1] wlan.ko signed, vermagic OK, bytes", len(data))
+B1PYEOF
+say "Batch1 signed Route-B wlan.ko done: $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes md5 $(md5sum "$WORK/out/qca_cld3_wlan.ko"|cut -d' ' -f1)"
 strings "$WORK/out/Image" | grep -m1 "Linux version" || true
 say "pack: true baseline boot image from F.22 stock base"
 [ -n "$TOKEN" ] || die "no GH_TOKEN for boot base bundle"
