@@ -1749,11 +1749,8 @@ say "Batch1 SIM/RF + Theia real vendor code done"
 # 9934395: early-init timing, signature and CRC traps all disappear.
 # Copy only; donor-vendor tree stays clean for download cache.
 AUDIO_BUILTIN="${AUDIO_BUILTIN:-0}"
-if [ "$AUDIO_BUILTIN" != "1" ]; then
-  stage "L-AUDIO stock built-in SKIPPED (Build-B1 bisect: audio built-in OFF)"
-  say "Build-B1: techpack/audio stage skipped, variant4 jaisa; demotion =y + vendor overlay waisi hi"
-else
-stage "L-AUDIO stock built-in (25 audio modules =y)"
+# Build-B2: audio as =m modules (stock load timing), boot image B1 jaisa.
+stage "L-AUDIO stock modules (25 audio modules =m, Build-B2)"
 AUDIO_SRC="$WORK/donor-vendor/vendor/qcom/opensource/audio-kernel"
 EXTEND_SRC="$WORK/donor-vendor/vendor/oplus/kernel_4.14/audio/driver"
 [ -d "$AUDIO_SRC" ] || die "audio-kernel source missing in donor pin"
@@ -1772,16 +1769,19 @@ for pair in "drivers/pinctrl/pinctrl-utils.h techpack/audio/soc/pinctrl-utils.h"
   [ -f "$KSRC/$1" ] || die "audio header source missing: $1"
   rm -f "$KSRC/$2"; cp "$KSRC/$1" "$KSRC/$2" || die "audio header copy failed: $2"
 done
-python3 - "$KSRC" <<'AUDPYEOF' || die "L-AUDIO config/Kbuild fix failed"
+python3 - "$KSRC" "$AUDIO_BUILTIN" <<'AUDPYEOF' || die "L-AUDIO config/Kbuild fix failed"
 import pathlib, re, sys
-root = pathlib.Path(sys.argv[1]); audio = root/'techpack/audio'
+root = pathlib.Path(sys.argv[1]); audio = root/'techpack/audio'; builtin = sys.argv[2]=='1'
 # auto.conf: every =m -> =y, WCD_CPE removed (not in stock set)
 conf = audio/'config/sm8150auto.conf'; t = conf.read_text()
 t = re.sub(r'(?m)^CONFIG_SND_SOC_WCD_CPE=.*\n', '', t)
-t = re.sub(r'(?m)=m$', '=y', t)
+if builtin: t = re.sub(r'(?m)=m$', '=y', t)
 conf.write_text(t)
-assert '=m' not in conf.read_text() and 'WCD_CPE' not in conf.read_text()
-assert conf.read_text().count('=y') == 43, conf.read_text().count('=y')
+assert 'WCD_CPE' not in conf.read_text()
+if builtin:
+    assert '=m' not in conf.read_text() and conf.read_text().count('=y') == 43
+else:
+    assert conf.read_text().count('=m') == 43, conf.read_text().count('=m')
 # autoconf.h: Oplus extensions on (stock parity), TFA9894 define, no CPE
 ah = audio/'config/sm8150autoconf.h'; t = ah.read_text()
 t = re.sub(r'(?m)^#define CONFIG_SND_SOC_WCD_CPE.*\n', '', t)
@@ -1830,10 +1830,10 @@ bad = [str(f) for f in audio.rglob('Kbuild') if 'kernel/msm-' in f.read_text(err
 assert not bad, bad
 # audio_extend built-in, no -Werror on vendor code
 ek = audio/'oplus_extend/Kbuild'; t = ek.read_text()
-t = t.replace('obj-m += audio_extend_dlkm.o', 'obj-y += audio_extend_dlkm.o')
+if builtin: t = t.replace('obj-m += audio_extend_dlkm.o', 'obj-y += audio_extend_dlkm.o')
 t = t.replace('-Werror', '')
 ek.write_text(t)
-assert 'obj-y += audio_extend_dlkm.o' in ek.read_text()
+assert ('obj-y' if builtin else 'obj-m') + ' += audio_extend_dlkm.o' in ek.read_text()
 # Makefile: extend traversal + force autoconf/include for every subdir.
 # -U OP_SPECIFIC: stock DLKM build had no native-features -D, so q6afe
 # DSM block (afe_dsm_*) compiled and max98937 linked against it. In-tree
@@ -1847,7 +1847,7 @@ add = ('\nobj-y += oplus_extend/\n'
        '-I$(srctree)/techpack/audio/include -I$(srctree)/techpack/audio/include/uapi\n')
 if 'oplus_extend/' not in t:
     mk.write_text(t.rstrip() + '\n' + add)
-print('[l-audio] config/Kbuild fixes OK: 43 =y, CPE out, amps traversed')
+print('[l-audio] config/Kbuild fixes OK: 43 ' + ('=y' if builtin else '=m') + ', CPE out, amps traversed')
 AUDPYEOF
 [ -z "$(find "$KSRC/techpack/audio" -xtype l -print -quit)" ] || die "L-AUDIO broken symlink remains"
 [ -z "$(git -C "$WORK/donor-vendor" status --porcelain)" ] || die "L-AUDIO donor tree dirty (cache poison)"
@@ -1870,8 +1870,7 @@ fi
 grep -qE "techpack-dirs|audio/" "$KSRC/techpack/Kbuild" 2>/dev/null \
   || grep -q "audio/" "$KSRC/techpack/Makefile" 2>/dev/null \
   || die "techpack audio wiring missing"
-say "L-AUDIO stock built-in staged (donor clean, cache safe)"
-fi
+say "L-AUDIO stock modules staged (donor clean, cache safe)"
 
 # ------------------------------------------------------------ kernel patches
 # Note: 05-pelt-halflife-16-experiment.patch is not in the list below on
@@ -2373,7 +2372,10 @@ done
 [ -z "$(find "$WORK/out-obj/techpack/audio" -name '*_dlkm.ko' -print -quit)" ] || die "L-AUDIO =m leak: dlkm module built"
 say "L-AUDIO built-in proof: 7 built-in.o present, no dlkm .ko leak"
 else
-  say "Build-B1 proof: audio built-in OFF, L-AUDIO object proof skipped (elliptic assert N/A)"
+  AUDIO_KO=$(find "$WORK/out-obj/techpack/audio" -name '*.ko' | wc -l)
+  find "$WORK/out-obj/techpack/audio" -name '*.ko' -exec basename {} \; | sort
+  [ "$AUDIO_KO" = 25 ] || die "L-AUDIO =m module count $AUDIO_KO != 25"
+  say "L-AUDIO =m proof: 25 audio .ko built, boot image me audio built-in nahi"
 fi
 
 # ---- Batch1 Route-B signed wlan.ko + module signature/CRC milan ----
@@ -2438,6 +2440,16 @@ MAKEARGS=(ARCH=arm64 "CC=$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- "CROSS_COMPILE
 DUPKO=$(find "$WORK/out-obj" -name '*.ko' -printf '%f\n' | sort | uniq -d)
 [ -z "$DUPKO" ] || die "duplicate module basenames would overwrite: $DUPKO"
 find "$WORK/out-obj" -name '*.ko' -exec cp {} "$RAW/" \;
+# Build-B2: audio *_dlkm.ko -> stock audio_*.ko names
+for ko in "$RAW"/*_dlkm.ko; do
+  [ -e "$ko" ] || continue
+  b=$(basename "$ko" _dlkm.ko)
+  if [ "$b" = machine ]; then mv "$ko" "$RAW/audio_machine_msmnile.ko";
+  else mv "$ko" "$RAW/audio_$b.ko"; fi
+done
+AUDIO_NAMES="audio_adsp_loader.ko audio_apr.ko audio_extend.ko audio_hdmi.ko audio_machine_msmnile.ko audio_max98937.ko audio_mbhc.ko audio_native.ko audio_pinctrl_wcd.ko audio_platform.ko audio_q6.ko audio_q6_notifier.ko audio_q6_pdr.ko audio_stub.ko audio_swr.ko audio_swr_ctrl.ko audio_tfa9894.ko audio_usf.ko audio_wcd934x.ko audio_wcd9360.ko audio_wcd9xxx.ko audio_wcd_core.ko audio_wcd_spi.ko audio_wglink.ko audio_wsa881x.ko"
+for name in $AUDIO_NAMES; do [ -s "$RAW/$name" ] || die "audio module missing after rename: $name"; done
+say "audio modules renamed stock names: 25/25"
 cp "$WORK/out/qca_cld3_wlan.ko" "$RAW/qca_cld3_wlan.ko"
 cp "$WORK/out/Image" "$RAW/Image"
 say "raw modules before ext: $(ls "$RAW"/*.ko | wc -l)"
@@ -2687,7 +2699,7 @@ while read -r name; do
     echo -e "$_n\tauto\t$name" >> "$PACK/modules.tsv.new"
   fi
 done < "$SCRIPT_DIR/backend-list.txt"
-VENDOR_OVERLAY="wil6210.ko msm_11ad_proxy.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko tspp.ko rdbg.ko qca_cld3_wlan.ko"
+VENDOR_OVERLAY="$AUDIO_NAMES wil6210.ko msm_11ad_proxy.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko tspp.ko rdbg.ko qca_cld3_wlan.ko"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
   case " $VENDOR_OVERLAY " in *" $name "*) continue ;; esac # vendor overlay below, not manual-load
@@ -2708,8 +2720,8 @@ for name in $VENDOR_OVERLAY; do
   chmod 644 "$PACK/system/vendor/lib/modules/$name"
   VENDOR_COUNT=$((VENDOR_COUNT+1))
 done
-[ "$VENDOR_COUNT" = 7 ] || die "vendor overlay count $VENDOR_COUNT != 7"
-say "vendor overlay: 7/7 rebuilt modules staged (audio built-in, not overlay)"
+[ "$VENDOR_COUNT" = 32 ] || die "vendor overlay count $VENDOR_COUNT != 32"
+say "vendor overlay: 32/32 rebuilt modules staged (25 audio =m + 7 non-audio)"
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(wc -l < "$PACK/modules.tsv")

@@ -2,8 +2,8 @@
 # BilluHunter OxygenOS 12.1 F.22 - vendor overlay (stock-first)
 # F.22 vendor is EROFS and has no vendor_dlkm. Rebuilt vendor modules
 # (signed for this kernel) are bind-mounted over the stock paths at
-# post-fs-data, before vendor init insmods them. Audio is built into
-# the kernel, so only the 7 non-audio vendor modules live here.
+# post-fs-data, before vendor init insmods them. Audio ships as 25 =m modules
+# plus 7 non-audio vendor modules, 32 total (Build-B2).
 # WLAN stays bind-only (vendor init loads it on boot, proven path);
 # the other 6 are also insmodded here if not already loaded, because
 # their stock trigger may already have passed. Every step logs and
@@ -19,7 +19,7 @@ mkdir -p $LOGDIR
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') vendor-modules: $*" >> $LOG; }
 qlog() { echo "$(date '+%Y-%m-%d %H:%M:%S') qcacld-optionb: $*" >> $QLOG; }
 
-VENDOR_LIST="tspp.ko rdbg.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko wil6210.ko msm_11ad_proxy.ko qca_cld3_wlan.ko"
+VENDOR_LIST="audio_adsp_loader.ko audio_apr.ko audio_extend.ko audio_hdmi.ko audio_machine_msmnile.ko audio_max98937.ko audio_mbhc.ko audio_native.ko audio_pinctrl_wcd.ko audio_platform.ko audio_q6.ko audio_q6_notifier.ko audio_q6_pdr.ko audio_stub.ko audio_swr.ko audio_swr_ctrl.ko audio_tfa9894.ko audio_usf.ko audio_wcd934x.ko audio_wcd9360.ko audio_wcd9xxx.ko audio_wcd_core.ko audio_wcd_spi.ko audio_wglink.ko audio_wsa881x.ko tspp.ko rdbg.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko wil6210.ko msm_11ad_proxy.ko qca_cld3_wlan.ko"
 
 log "=== start (pid $$) ==="
 BB=/data/adb/ksu/bin/busybox

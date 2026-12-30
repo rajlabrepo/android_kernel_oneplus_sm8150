@@ -69,7 +69,7 @@ else
 fi
 [ -d /sys/class/net/wlan0 ] && qlog "wlan0 present" || qlog "FAIL: wlan0 missing"
 
-# --- vendor-modules-proof (stock-first): 7 overlay + built-in audio ---
+# --- vendor-modules-proof (stock-first): 32 overlay (25 audio + 7) ---
 VLOG=$LOGDIR/vendor-modules.log
 vlog() { echo "$(date '+%Y-%m-%d %H:%M:%S') vendor-modules-proof: $*" >> $VLOG; }
 for internal in tspp rdbg mpq_adapter mpq_dmx_hw_plugin wil6210 msm_11ad_proxy wlan; do
