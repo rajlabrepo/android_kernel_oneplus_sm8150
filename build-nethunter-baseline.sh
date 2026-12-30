@@ -2445,6 +2445,7 @@ for ko in "$RAW"/*_dlkm.ko; do
   [ -e "$ko" ] || continue
   b=$(basename "$ko" _dlkm.ko)
   if [ "$b" = machine ]; then mv "$ko" "$RAW/audio_machine_msmnile.ko";
+  elif [ "$b" = audio_extend ]; then mv "$ko" "$RAW/audio_extend.ko";
   else mv "$ko" "$RAW/audio_$b.ko"; fi
 done
 AUDIO_NAMES="audio_adsp_loader.ko audio_apr.ko audio_extend.ko audio_hdmi.ko audio_machine_msmnile.ko audio_max98937.ko audio_mbhc.ko audio_native.ko audio_pinctrl_wcd.ko audio_platform.ko audio_q6.ko audio_q6_notifier.ko audio_q6_pdr.ko audio_stub.ko audio_swr.ko audio_swr_ctrl.ko audio_tfa9894.ko audio_usf.ko audio_wcd934x.ko audio_wcd9360.ko audio_wcd9xxx.ko audio_wcd_core.ko audio_wcd_spi.ko audio_wglink.ko audio_wsa881x.ko"
