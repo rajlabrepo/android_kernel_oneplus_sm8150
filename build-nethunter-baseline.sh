@@ -1748,6 +1748,11 @@ say "Batch1 SIM/RF + Theia real vendor code done"
 # stock vendor modules rebuilt built-in (=y) from official donor pin
 # 9934395: early-init timing, signature and CRC traps all disappear.
 # Copy only; donor-vendor tree stays clean for download cache.
+AUDIO_BUILTIN="${AUDIO_BUILTIN:-0}"
+if [ "$AUDIO_BUILTIN" != "1" ]; then
+  stage "L-AUDIO stock built-in SKIPPED (Build-B1 bisect: audio built-in OFF)"
+  say "Build-B1: techpack/audio stage skipped, variant4 jaisa; demotion =y + vendor overlay waisi hi"
+else
 stage "L-AUDIO stock built-in (25 audio modules =y)"
 AUDIO_SRC="$WORK/donor-vendor/vendor/qcom/opensource/audio-kernel"
 EXTEND_SRC="$WORK/donor-vendor/vendor/oplus/kernel_4.14/audio/driver"
@@ -1866,6 +1871,7 @@ grep -qE "techpack-dirs|audio/" "$KSRC/techpack/Kbuild" 2>/dev/null \
   || grep -q "audio/" "$KSRC/techpack/Makefile" 2>/dev/null \
   || die "techpack audio wiring missing"
 say "L-AUDIO stock built-in staged (donor clean, cache safe)"
+fi
 
 # ------------------------------------------------------------ kernel patches
 # Note: 05-pelt-halflife-16-experiment.patch is not in the list below on
@@ -2360,11 +2366,15 @@ cp "$WORK/out-obj/arch/arm64/boot/Image" "$WORK/out/Image"
 [ -s "$WORK/out-obj/Module.symvers" ] && cp "$WORK/out-obj/Module.symvers" "$WORK/out/Module.symvers" || true
 say "Image $(stat -c%s "$WORK/out/Image") bytes md5 $(md5sum "$WORK/out/Image"|cut -d' ' -f1) sha256 $(sha256sum "$WORK/out/Image"|cut -d' ' -f1)"
 say "utsrelease $(cat "$WORK/out/utsrelease.txt") modules $(cat "$WORK/out/module-count.txt")"
+if [ "${AUDIO_BUILTIN:-0}" = "1" ]; then
 for o in techpack/audio/soc/built-in.o techpack/audio/dsp/built-in.o techpack/audio/ipc/built-in.o techpack/audio/asoc/built-in.o techpack/audio/asoc/codecs/max989xx/built-in.o techpack/audio/asoc/codecs/tfa9894/built-in.o techpack/audio/oplus_extend/built-in.o; do
   [ -s "$WORK/out-obj/$o" ] || die "L-AUDIO built-in object missing: $o"
 done
 [ -z "$(find "$WORK/out-obj/techpack/audio" -name '*_dlkm.ko' -print -quit)" ] || die "L-AUDIO =m leak: dlkm module built"
 say "L-AUDIO built-in proof: 7 built-in.o present, no dlkm .ko leak"
+else
+  say "Build-B1 proof: audio built-in OFF, L-AUDIO object proof skipped (elliptic assert N/A)"
+fi
 
 # ---- Batch1 Route-B signed wlan.ko + module signature/CRC milan ----
 grep -q '^CONFIG_MODULE_SIG_FORCE=y' "$WORK/out-obj/.config" || die "MODULE_SIG_FORCE missing"
