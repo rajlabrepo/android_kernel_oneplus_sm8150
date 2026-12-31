@@ -1,0 +1,26 @@
+config OPLUS_SYSTEM_KERNEL
+  bool "Oplus system kernel"
+  default y
+  help
+    Oplus system kernel layer.
+
+config MMAP_LOCK_OPT
+  bool "mmap lock opt"
+  default y
+
+config OPLUS_KEVENT_UPLOAD
+  bool "Oplus kevent upload"
+  default y
+
+source "drivers/soc/oplus/system/feedback/Kconfig"
+
+source "drivers/soc/oplus/system/oplus_project/Kconfig"
+
+source "drivers/soc/oplus/system/qcom_pmicwd/Kconfig"
+
+source "drivers/soc/oplus/system/acm/Kconfig"
+
+source "drivers/soc/oplus/system/hung_task_enhance/Kconfig"
+
+source "drivers/soc/oplus/system/qcom_minidump/Kconfig"
+source "drivers/soc/oplus/system/theia/Kconfig"
