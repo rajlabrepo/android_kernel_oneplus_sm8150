@@ -1,3 +1,5 @@
 *.log
 build-github.log
 rom/
+certs/
+*.pem
