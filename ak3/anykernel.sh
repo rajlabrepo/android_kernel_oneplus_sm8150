@@ -49,7 +49,8 @@ else
   ui_print "ABORT: /system/build.prop not found - cannot verify ROM"
   abort
 fi
-ROM_FP=$(file_getprop $ROM_PROP ro.build.fingerprint)
+ROM_FP=$(file_getprop $ROM_PROP ro.system.build.fingerprint)
+[ -z "$ROM_FP" ] && ROM_FP=$(file_getprop $ROM_PROP ro.build.fingerprint)
 ROM_REL=$(file_getprop $ROM_PROP ro.build.version.release)
 case "$ROM_FP" in
   *OnePlus*|*oneplus*|*OxygenOS*|*oxygenos*|*oplus*|*ossi*) : ;;
