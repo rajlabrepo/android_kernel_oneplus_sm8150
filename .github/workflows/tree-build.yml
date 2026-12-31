@@ -30,13 +30,13 @@
 #   asserts stock ramdisk MD5 c632512f8a718edd52c8edaf9250ebf1 and stock dtb
 #   MD5 9098b935b01b4746bc2b8c5923cadee1 (F.22 stock pack values, PROGRESS.md).
 # - [BOOT-BASE] Release tag `boot-base-f22-private`, asset `stock-f22-boot.img`,
-#   in this same private repo, per HANDOVER-SECONDARY-2026-12-31.md lines
-#   76-78 and 142 (the instruction the secondary executed). VERIFICATION
-#   STATUS: the tag/asset could NOT be listed directly from this VM (the
-#   GitHub connector has no release-listing read tool); it is corroborated by
-#   the secondary's private run 2, whose Fetch-stock-boot step PASSED.
-#   The download step below fails LOUDLY (and prints the release list) if the
-#   tag/asset is missing or renamed — the run will not silently continue.
+#   in this same repo. NOTE 2026-12-31: the release was removed from the
+#   public repo — a stock OnePlus binary does not belong in the public
+#   release, everyone has their own stock boot image. The fetch step below
+#   is therefore BEST-EFFORT: if the tag/asset is missing it logs the fact
+#   and the run CONTINUES — the kernel still compiles and the AnyKernel3
+#   zip still packs; only the stock-boot.img pack step is skipped.
+#   No secret/token is used for this fetch.
 # - utsrelease: the VM keeps empty .scmversion files in the source root and
 #   in the out dir so the release stays 4.14.180-perf+ (PROGRESS.md stock);
 #   the workflow recreates both with `touch` and asserts kernel.release.
@@ -126,18 +126,22 @@ jobs:
           stat -c '%n %s bytes' out/arch/arm64/boot/Image
           md5sum out/arch/arm64/boot/Image
 
-      - name: Fetch stock boot base (private release asset, same repo)
+      - name: Fetch stock boot base (release asset, same repo)
+        id: fetch_boot_base
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$BOOT_BASE_TAG" --pattern "$BOOT_BASE_ASSET" --repo "$BOOT_BASE_REPO" || {
-            echo "FAIL: boot-base asset not found: tag=$BOOT_BASE_TAG asset=$BOOT_BASE_ASSET repo=$BOOT_BASE_REPO"
+          if gh release download "$BOOT_BASE_TAG" --pattern "$BOOT_BASE_ASSET" --repo "$BOOT_BASE_REPO"; then
+            echo "has_boot_base=true" >> "$GITHUB_OUTPUT"
+            ls -l "$BOOT_BASE_ASSET"
+          else
+            echo "has_boot_base=false" >> "$GITHUB_OUTPUT"
+            echo "BOOT BASE NOT FOUND: tag=$BOOT_BASE_TAG asset=$BOOT_BASE_ASSET repo=$BOOT_BASE_REPO - boot image pack will be SKIPPED, Image + AnyKernel3 zip still build"
             gh release list --repo "$BOOT_BASE_REPO" || true
-            exit 1
-          }
-          ls -l "$BOOT_BASE_ASSET"
+          fi
 
       - name: Pack boot image (proven repack)
+        if: steps.fetch_boot_base.outputs.has_boot_base == 'true'
         run: |
           python3 - stock-f22-boot.img out/arch/arm64/boot/Image stock-boot.img <<'PYEOF' || { echo 'FAIL: boot image build failed'; exit 1; }
           import hashlib, struct, sys
@@ -210,17 +214,28 @@ jobs:
       - name: F.22 stock target check
         run: |
           if [ "$(stat -c%s out/arch/arm64/boot/Image)" = "35936272" ] && [ "$(md5sum out/arch/arm64/boot/Image | cut -d' ' -f1)" = "a46875f91aa443c4928c3dcf761a68b2" ]; then echo "IMAGE MATCH F.22 stock"; else echo "IMAGE DIFFERS from F.22 stock - report the difference, do not hide it"; fi
-          if [ "$(stat -c%s stock-boot.img)" = "49635328" ] && [ "$(md5sum stock-boot.img | cut -d' ' -f1)" = "137ce41fd01bfbc0edef19f362ca3182" ]; then echo "BOOT MATCH F.22 stock"; else echo "BOOT DIFFERS from F.22 stock - report the difference, do not hide it"; fi
+          if [ -f stock-boot.img ]; then
+            if [ "$(stat -c%s stock-boot.img)" = "49635328" ] && [ "$(md5sum stock-boot.img | cut -d' ' -f1)" = "137ce41fd01bfbc0edef19f362ca3182" ]; then echo "BOOT MATCH F.22 stock"; else echo "BOOT DIFFERS from F.22 stock - report the difference, do not hide it"; fi
+          else
+            echo "BOOT SKIP: no stock-boot.img (boot base not available) - boot image not packed this run"
+          fi
 
       - name: Report sizes and hashes
         run: |
-          stat -c '%n %s bytes' out/arch/arm64/boot/Image stock-boot.img
-          md5sum out/arch/arm64/boot/Image stock-boot.img
+          stat -c '%n %s bytes' out/arch/arm64/boot/Image
+          md5sum out/arch/arm64/boot/Image
+          if [ -f stock-boot.img ]; then
+            stat -c '%n %s bytes' stock-boot.img
+            md5sum stock-boot.img
+          else
+            echo "stock-boot.img not present this run (boot base not available)"
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: kernel-artifacts
+          if-no-files-found: warn
           path: |
             out/arch/arm64/boot/Image
             stock-boot.img
