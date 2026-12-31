@@ -37,8 +37,20 @@ ui_print " "
 
 # ROM assert: OxygenOS 12.1 F.22 only - never flash on crDroid/custom ROM.
 # F.22 verified 2026-12-24: no vendor_dlkm, vendor/odm are EROFS read-only.
-ROM_FP=$(getprop ro.build.fingerprint)
-ROM_REL=$(getprop ro.build.version.release)
+# NOTE: read the ROM's build.prop FILE, never getprop. In TWRP, getprop
+# returns the RECOVERY's own properties (fingerprint oplus/ossi/...,
+# release 99.87.36), not the ROM's - that false reading aborted the flash.
+# AK3's own version check already reads /system/build.prop the same way.
+if [ -f /system/build.prop ]; then
+  ROM_PROP=/system/build.prop
+elif [ -f /system_root/system/build.prop ]; then
+  ROM_PROP=/system_root/system/build.prop
+else
+  ui_print "ABORT: /system/build.prop not found - cannot verify ROM"
+  abort
+fi
+ROM_FP=$(file_getprop $ROM_PROP ro.build.fingerprint)
+ROM_REL=$(file_getprop $ROM_PROP ro.build.version.release)
 case "$ROM_FP" in
   *OnePlus*|*oneplus*|*OxygenOS*|*oxygenos*|*oplus*|*ossi*) : ;;
   *) ui_print "ABORT: not OxygenOS ROM ($ROM_FP) - wrong zip for this ROM"; abort ;;
