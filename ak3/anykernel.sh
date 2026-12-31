@@ -40,7 +40,7 @@ ui_print " "
 ROM_FP=$(getprop ro.build.fingerprint)
 ROM_REL=$(getprop ro.build.version.release)
 case "$ROM_FP" in
-  *OnePlus*|*oneplus*|*OxygenOS*|*oxygenos*) : ;;
+  *OnePlus*|*oneplus*|*OxygenOS*|*oxygenos*|*oplus*|*ossi*) : ;;
   *) ui_print "ABORT: not OxygenOS ROM ($ROM_FP) - wrong zip for this ROM"; abort ;;
 esac
 if [ "$ROM_REL" != "12" ]; then
