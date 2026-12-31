@@ -139,7 +139,7 @@ jobs:
 
       - name: Pack boot image (proven repack)
         run: |
-          python3 - stock-f22-boot.img out/arch/arm64/boot/Image boot-stock.img <<'PYEOF' || { echo 'FAIL: boot image build failed'; exit 1; }
+          python3 - stock-f22-boot.img out/arch/arm64/boot/Image stock-boot.img <<'PYEOF' || { echo 'FAIL: boot image build failed'; exit 1; }
           import hashlib, struct, sys
           src, kern_path, dst = sys.argv[1], sys.argv[2], sys.argv[3]
           data = open(src, 'rb').read()
@@ -210,12 +210,12 @@ jobs:
       - name: F.22 stock target check
         run: |
           if [ "$(stat -c%s out/arch/arm64/boot/Image)" = "35936272" ] && [ "$(md5sum out/arch/arm64/boot/Image | cut -d' ' -f1)" = "a46875f91aa443c4928c3dcf761a68b2" ]; then echo "IMAGE MATCH F.22 stock"; else echo "IMAGE DIFFERS from F.22 stock - report the difference, do not hide it"; fi
-          if [ "$(stat -c%s boot-stock.img)" = "49635328" ] && [ "$(md5sum boot-stock.img | cut -d' ' -f1)" = "137ce41fd01bfbc0edef19f362ca3182" ]; then echo "BOOT MATCH F.22 stock"; else echo "BOOT DIFFERS from F.22 stock - report the difference, do not hide it"; fi
+          if [ "$(stat -c%s stock-boot.img)" = "49635328" ] && [ "$(md5sum stock-boot.img | cut -d' ' -f1)" = "137ce41fd01bfbc0edef19f362ca3182" ]; then echo "BOOT MATCH F.22 stock"; else echo "BOOT DIFFERS from F.22 stock - report the difference, do not hide it"; fi
 
       - name: Report sizes and hashes
         run: |
-          stat -c '%n %s bytes' out/arch/arm64/boot/Image boot-stock.img
-          md5sum out/arch/arm64/boot/Image boot-stock.img
+          stat -c '%n %s bytes' out/arch/arm64/boot/Image stock-boot.img
+          md5sum out/arch/arm64/boot/Image stock-boot.img
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -223,5 +223,5 @@ jobs:
           name: kernel-artifacts
           path: |
             out/arch/arm64/boot/Image
-            boot-stock.img
+            stock-boot.img
             stock-ak3.zip
