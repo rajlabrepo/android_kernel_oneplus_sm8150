@@ -387,9 +387,9 @@ out_unlock:
     return copied;
 }
 
-__poll_t ksu_event_queue_poll(struct ksu_event_queue *queue, struct file *file, poll_table *wait)
+unsigned int ksu_event_queue_poll(struct ksu_event_queue *queue, struct file *file, poll_table *wait)
 {
-    __poll_t mask = 0;
+    unsigned int mask = 0;
     unsigned long irq_flags;
 
     poll_wait(file, &queue->read_wait, wait);
