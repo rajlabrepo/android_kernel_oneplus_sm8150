@@ -1,1 +1,227 @@
-@/tmp/tree-build-new.yml
+# tree-build.yml — COMPLETE (all open items filled from the VM's PROVEN procedures)
+# Purpose: build the COMPLETE F.22 stock kernel source tree on GitHub Actions,
+# no script-reconstruction, no external source fetches.
+# Target repo: rajlabrepo/hotdog-stock-f22-private (PRIVATE only)
+# Branch: release/f22-stock
+#
+# PROVENANCE OF EVERY FILLED ITEM (nothing guessed):
+# - defconfig: arch/arm64/configs/vendor/sm8150-perf_defconfig (tree file).
+#   NOTE: the VM's proven config procedure does NOT run `make <defconfig>`.
+#   It seeds .config from f22-stock.config (stock ikconfig, now shipped at
+#   the tree root as f22-stock.config), applies the sed fixes below, then
+#   `make olddefconfig`. The draft's defconfig step was replaced for that
+#   reason. Source: release-prep-2026-12-31/build-stock-f22.sh lines 1145-1176.
+# - [MAKE] Exact make line + env: build log lines 2, 7-12 (F.22 stock PASS,
+#   RC 0) and build-stock-f22.sh lines 430, 1522-1529. Env
+#   ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus,
+#   KCFLAGS with -include include/linux/oplus_baseline_compat.h, CC=clang
+#   r377782c, CLANG_TRIPLE=aarch64-linux-gnu-,
+#   CROSS_COMPILE=aarch64-linux-android-4.9 (binutils 2.27 era),
+#   CROSS_COMPILE_ARM32=arm-linux-androideabi-, `make -k -j$(nproc)`,
+#   retry without CROSS_COMPILE_ARM32 if Image is missing.
+#   Toolchain URLs verified HTTP 200 on 2026-12-31:
+#   clang: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/6e2d1942d9c5b3af3ac1a9aa1ff3d3ff54b76799/clang-r377782c.tar.gz
+#   gcc49: https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/heads/android11-d1-release.tar.gz
+#   (gcc49 URL is build-stock-f22.sh line 55; both URLs re-checked 200.)
+# - [PACK] Exact boot repack: verbatim Python from build-stock-f22.sh lines
+#   1603-1660 (the VM's proven pack: parse stock boot.img v2 header, keep
+#   stock ramdisk/second/recovery_dtbo/dtb, swap in the new kernel, recompute
+#   the v2 boot id as SHA1 over the five parts + their lengths). Guard
+#   asserts stock ramdisk MD5 c632512f8a718edd52c8edaf9250ebf1 and stock dtb
+#   MD5 9098b935b01b4746bc2b8c5923cadee1 (F.22 stock pack values, PROGRESS.md).
+# - [BOOT-BASE] Release tag `boot-base-f22-private`, asset `stock-f22-boot.img`,
+#   in this same private repo, per HANDOVER-SECONDARY-2026-12-31.md lines
+#   76-78 and 142 (the instruction the secondary executed). VERIFICATION
+#   STATUS: the tag/asset could NOT be listed directly from this VM (the
+#   GitHub connector has no release-listing read tool); it is corroborated by
+#   the secondary's private run 2, whose Fetch-stock-boot step PASSED.
+#   The download step below fails LOUDLY (and prints the release list) if the
+#   tag/asset is missing or renamed — the run will not silently continue.
+# - utsrelease: the VM keeps empty .scmversion files in the source root and
+#   in the out dir so the release stays 4.14.180-perf+ (PROGRESS.md stock);
+#   the workflow recreates both with `touch` and asserts kernel.release.
+# - F.22 stock targets: Image 35,936,272 bytes, MD5 a46875f91aa443c4928c3dcf761a68b2
+#                  boot  49,635,328 bytes, MD5 137ce41fd01bfbc0edef19f362ca3182
+
+name: tree-build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    env:
+      CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/6e2d1942d9c5b3af3ac1a9aa1ff3d3ff54b76799/clang-r377782c.tar.gz
+      GCC49_URL: https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/heads/android11-d1-release.tar.gz
+      BOOT_BASE_TAG: boot-base-f22-private
+      BOOT_BASE_ASSET: stock-f22-boot.img
+      BOOT_BASE_REPO: rajlabrepo/android_kernel_oneplus_sm8150
+    steps:
+      - name: Checkout tree
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev make libc6-dev \
+            libncurses-dev cpio python3 python-is-python3 curl xz-utils \
+            git ccache kmod
+
+      - name: Download toolchains (Clang r377782c 10.0.5 + GCC 4.9 cross)
+        run: |
+          curl -fL --retry 3 -o /tmp/clang.tar.gz "$CLANG_URL"
+          mkdir -p "$HOME/clang-r377782c"
+          tar -xzf /tmp/clang.tar.gz -C "$HOME/clang-r377782c"
+          "$HOME/clang-r377782c/bin/clang" --version
+          curl -fL --retry 3 -o /tmp/gcc49.tar.gz "$GCC49_URL"
+          mkdir -p "$HOME/gcc49"
+          tar -xzf /tmp/gcc49.tar.gz -C "$HOME/gcc49"
+          "$HOME/gcc49/bin/aarch64-linux-android-gcc" --version | head -1
+
+      - name: Configure (proven f22-stock.config seed)
+        run: |
+          export ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
+          export KCFLAGS="-Wno-unknown-warning-option -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-unused-but-set-variable -Wno-int-conversion -include $PWD/include/linux/oplus_baseline_compat.h"
+          mkdir -p out
+          cp f22-stock.config out/.config
+          sed -i 's/^CONFIG_LOCALVERSION="-perf"$/CONFIG_LOCALVERSION="-perf+"/' out/.config
+          sed -i 's/^CONFIG_MODULE_SIG_FORCE=y$/# CONFIG_MODULE_SIG_FORCE is not set/' out/.config
+          sed -i 's/^# CONFIG_OPLUS_COMMON_SOFT is not set$/CONFIG_OPLUS_COMMON_SOFT=y/' out/.config
+          grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' out/.config || echo 'CONFIG_OPLUS_COMMON_SOFT=y' >> out/.config
+          for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO; do
+            sed -i "s/^# $cfg is not set$/$cfg=y/" out/.config
+            grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
+          done
+          touch .scmversion out/.scmversion
+          export PATH="$HOME/clang-r377782c/bin:$HOME/gcc49/bin:$PATH"
+          make O=out olddefconfig
+          grep -q '^CONFIG_MODULE_SIG_FORCE=y' out/.config && { echo 'FAIL: MODULE_SIG_FORCE came back ON after olddefconfig'; exit 1; }
+          for cfg in CONFIG_OPLUS_COMMON_SOFT CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO; do
+            grep -q "^$cfg=y" out/.config || { echo "FAIL: $cfg missing after olddefconfig"; exit 1; }
+          done
+          grep '^CONFIG_LOCALVERSION=' out/.config
+
+      - name: Build kernel (proven make line)
+        run: |
+          export ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
+          export KCFLAGS="-Wno-unknown-warning-option -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-unused-but-set-variable -Wno-int-conversion -include $PWD/include/linux/oplus_baseline_compat.h"
+          export PATH="$HOME/clang-r377782c/bin:$HOME/gcc49/bin:$PATH"
+          set +e
+          make -k -j"$(nproc)" O=out \
+            CC="$HOME/clang-r377782c/bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE="$HOME/gcc49/bin/aarch64-linux-android-" \
+            CROSS_COMPILE_ARM32="$HOME/gcc49/bin/arm-linux-androideabi-"
+          set -e
+          if [ ! -f out/arch/arm64/boot/Image ]; then
+            echo 'Image missing after first make, retrying without CROSS_COMPILE_ARM32 (proven fallback)'
+            make -k -j"$(nproc)" O=out \
+              CC="$HOME/clang-r377782c/bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- \
+              CROSS_COMPILE="$HOME/gcc49/bin/aarch64-linux-android-"
+          fi
+          [ -f out/arch/arm64/boot/Image ] || { echo 'FAIL: Image missing'; exit 1; }
+          cat out/include/config/kernel.release
+          grep -qx '4.14.180-perf+' out/include/config/kernel.release || { echo 'FAIL: utsrelease is not 4.14.180-perf+'; exit 1; }
+          ls -l out/arch/arm64/boot/Image
+          stat -c '%n %s bytes' out/arch/arm64/boot/Image
+          md5sum out/arch/arm64/boot/Image
+
+      - name: Fetch stock boot base (private release asset, same repo)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$BOOT_BASE_TAG" --pattern "$BOOT_BASE_ASSET" --repo "$BOOT_BASE_REPO" || {
+            echo "FAIL: boot-base asset not found: tag=$BOOT_BASE_TAG asset=$BOOT_BASE_ASSET repo=$BOOT_BASE_REPO"
+            gh release list --repo "$BOOT_BASE_REPO" || true
+            exit 1
+          }
+          ls -l "$BOOT_BASE_ASSET"
+
+      - name: Pack boot image (proven repack)
+        run: |
+          python3 - stock-f22-boot.img out/arch/arm64/boot/Image boot-stock.img <<'PYEOF' || { echo 'FAIL: boot image build failed'; exit 1; }
+          import hashlib, struct, sys
+          src, kern_path, dst = sys.argv[1], sys.argv[2], sys.argv[3]
+          data = open(src, 'rb').read()
+          assert data[:8] == b'ANDROID!', "base is not Android boot image"
+          (kernel_size, kernel_addr, ramdisk_size, ramdisk_addr, second_size,
+           second_addr, tags_addr, page_size, header_ver, os_version) = struct.unpack('<10I', data[8:48])
+          assert header_ver == 2, header_ver
+          name, cmdline, extra = data[48:64], data[64:576], data[608:1632]
+          recovery_dtbo_size, recovery_dtbo_offset, header_size = struct.unpack('<IQI', data[1632:1648])
+          dtb_size, dtb_addr = struct.unpack('<IQ', data[1648:1660])
+          assert dtb_size > 0
+          def pages(n):
+              return (n + page_size - 1) // page_size
+          off = page_size
+          off += pages(kernel_size) * page_size
+          ramdisk = data[off:off + ramdisk_size]; off += pages(ramdisk_size) * page_size
+          second = data[off:off + second_size]; off += pages(second_size) * page_size
+          recovery_dtbo = data[recovery_dtbo_offset:recovery_dtbo_offset + recovery_dtbo_size] if recovery_dtbo_size else b''
+          dtb = data[off:off + dtb_size]
+          print("stock ramdisk md5", hashlib.md5(ramdisk).hexdigest(), "bytes", len(ramdisk))
+          print("stock dtb md5", hashlib.md5(dtb).hexdigest(), "bytes", len(dtb))
+          assert hashlib.md5(ramdisk).hexdigest() == "c632512f8a718edd52c8edaf9250ebf1", "stock ramdisk mismatch - wrong stock boot.img?"
+          assert hashlib.md5(dtb).hexdigest() == "9098b935b01b4746bc2b8c5923cadee1", "stock dtb mismatch - wrong stock boot.img?"
+          new_kernel = open(kern_path, 'rb').read()
+          h = hashlib.sha1()
+          for part in (new_kernel, ramdisk, second, recovery_dtbo, dtb):
+              h.update(part); h.update(struct.pack('<I', len(part)))
+          new_id = h.digest() + b'\x00' * 12
+          hdr = struct.pack('<8s10I', b'ANDROID!', len(new_kernel), kernel_addr,
+                            ramdisk_size, ramdisk_addr, second_size, second_addr,
+                            tags_addr, page_size, header_ver, os_version)
+          hdr += name + cmdline + new_id + extra
+          assert len(hdr) == 1632
+          hdr += struct.pack('<IQI', recovery_dtbo_size,
+                             (page_size + pages(len(new_kernel)) * page_size +
+                              pages(ramdisk_size) * page_size + pages(second_size) * page_size)
+                             if recovery_dtbo_size else 0, header_size)
+          hdr += struct.pack('<IQ', dtb_size, dtb_addr)
+          hdr = hdr.ljust(header_size, b'\x00')
+          out = bytearray(hdr.ljust(page_size, b'\x00'))
+          def put(part):
+              out.extend(part)
+              out.extend(b'\x00' * (pages(len(part)) * page_size - len(part)))
+          put(new_kernel); put(ramdisk); put(second)
+          if recovery_dtbo_size:
+              put(recovery_dtbo)
+          put(dtb)
+          open(dst, 'wb').write(bytes(out))
+          chk = open(dst, 'rb').read()
+          assert chk[:8] == b'ANDROID!'
+          assert struct.unpack('<I', chk[40:44])[0] == 2
+          assert struct.unpack('<IQ', chk[1648:1660]) == (dtb_size, dtb_addr)
+          assert chk[576:608] == new_id and chk[64:576] == cmdline
+          koff = page_size
+          assert chk[koff:koff + len(new_kernel)] == new_kernel
+          print("boot image written + verified:", dst, "bytes", len(chk), "dtb_size", dtb_size)
+          PYEOF
+
+      - name: Pack AnyKernel3 zip
+        run: |
+          rm -rf ak3-pack && mkdir -p ak3-pack
+          cp -r ak3/LICENSE ak3/META-INF ak3/anykernel.sh ak3/tools ak3-pack/
+          cp out/arch/arm64/boot/Image ak3-pack/Image
+          (cd ak3-pack && zip -r ../stock-ak3.zip .)
+          ls -l stock-ak3.zip
+          unzip -l stock-ak3.zip
+
+      - name: F.22 stock target check
+        run: |
+          if [ "$(stat -c%s out/arch/arm64/boot/Image)" = "35936272" ] && [ "$(md5sum out/arch/arm64/boot/Image | cut -d' ' -f1)" = "a46875f91aa443c4928c3dcf761a68b2" ]; then echo "IMAGE MATCH F.22 stock"; else echo "IMAGE DIFFERS from F.22 stock - report the difference, do not hide it"; fi
+          if [ "$(stat -c%s boot-stock.img)" = "49635328" ] && [ "$(md5sum boot-stock.img | cut -d' ' -f1)" = "137ce41fd01bfbc0edef19f362ca3182" ]; then echo "BOOT MATCH F.22 stock"; else echo "BOOT DIFFERS from F.22 stock - report the difference, do not hide it"; fi
+
+      - name: Report sizes and hashes
+        run: |
+          stat -c '%n %s bytes' out/arch/arm64/boot/Image boot-stock.img
+          md5sum out/arch/arm64/boot/Image boot-stock.img
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-artifacts
+          path: |
+            out/arch/arm64/boot/Image
+            boot-stock.img
+            stock-ak3.zip
