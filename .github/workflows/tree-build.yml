@@ -198,6 +198,15 @@ jobs:
           print("boot image written + verified:", dst, "bytes", len(chk), "dtb_size", dtb_size)
           PYEOF
 
+      - name: Pack AnyKernel3 zip
+        run: |
+          rm -rf ak3-pack && mkdir -p ak3-pack
+          cp -r ak3/LICENSE ak3/META-INF ak3/anykernel.sh ak3/tools ak3-pack/
+          cp out/arch/arm64/boot/Image ak3-pack/Image
+          (cd ak3-pack && zip -r ../stock-ak3.zip .)
+          ls -l stock-ak3.zip
+          unzip -l stock-ak3.zip
+
       - name: F.22 stock target check
         run: |
           if [ "$(stat -c%s out/arch/arm64/boot/Image)" = "35936272" ] && [ "$(md5sum out/arch/arm64/boot/Image | cut -d' ' -f1)" = "a46875f91aa443c4928c3dcf761a68b2" ]; then echo "IMAGE MATCH F.22 stock"; else echo "IMAGE DIFFERS from F.22 stock - report the difference, do not hide it"; fi
@@ -215,3 +224,4 @@ jobs:
           path: |
             out/arch/arm64/boot/Image
             boot-stock.img
+            stock-ak3.zip
